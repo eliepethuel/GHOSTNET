@@ -89,7 +89,7 @@ function PromptDialog(props: {
           <button className="btn btn-text" onClick={() => props.close()}>
             Annuler
           </button>
-          <button className="btn btn-filled" onClick={() => props.close(value.trim())}>
+          <button className="btn btn-paper" onClick={() => props.close(value.trim())}>
             OK
           </button>
         </>
@@ -156,7 +156,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                 <button className="btn btn-text" onClick={() => done(false)}>
                   Annuler
                 </button>
-                <button className={`btn ${danger ? 'btn-danger' : 'btn-filled'}`} onClick={() => done(true)}>
+                <button className={`btn ${danger ? 'btn-stamp' : 'btn-paper'}`} onClick={() => done(true)}>
                   {confirmLabel}
                 </button>
               </>

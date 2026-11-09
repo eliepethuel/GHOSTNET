@@ -12,6 +12,7 @@ import {
   type LeaderboardRow,
   type Me,
   type Player,
+  type Recap,
   type ToolInfo,
   fromEpoch,
   parseEvent,
@@ -20,14 +21,11 @@ import {
   parseMe,
   parsePlayer,
 } from './models';
+import { disablePush } from './push';
 import { store } from './storage';
+import type { PortableSession } from './transfer';
 
-interface StoredSession {
-  base: string;
-  token: string;
-  seed: string;
-  player_id: string;
-}
+type StoredSession = PortableSession;
 
 const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const num = (v: unknown): number | null => (typeof v === 'number' ? Math.trunc(v) : null);
@@ -46,6 +44,7 @@ export class GameService {
   suspects: string[] = [];
   fragmentLabels: Record<string, string> = {};
   tools: Record<string, ToolInfo> = {};
+  bountyMin = 10;
   serverOffset = 0; // serveur - local, en secondes
 
   channels = new Map<string, ChatMessage[]>();
@@ -158,7 +157,25 @@ export class GameService {
     await this.refreshState();
   }
 
+  /** Session portable, pour le transfert d'identité vers un autre appareil. */
+  exportSession(): PortableSession | null {
+    return store.getJSON<StoredSession>('session');
+  }
+
+  /** Reprend une identité venue d'un autre appareil, après vérification auprès du serveur. */
+  async importSession(session: PortableSession): Promise<void> {
+    const api = new Api(session.base, session.token);
+    const crypto = GhostCrypto.fromSeed(session.seed);
+    await api.call('GET', '/state'); // jeton valide ?
+    this.api = api;
+    this.crypto = crypto;
+    this.playerId = session.player_id;
+    store.setJSON('session', session);
+    await this.refreshState();
+  }
+
   logout(): void {
+    void disablePush(this.api);
     this.pause();
     store.remove('session');
     this.api = null;
@@ -186,6 +203,7 @@ export class GameService {
     this.suspects = ((s.suspects ?? []) as unknown[]).map(String);
     this.fragmentLabels = { ...((s.fragment_labels ?? {}) as Record<string, string>) };
     this.tools = { ...((s.tools ?? {}) as Record<string, ToolInfo>) };
+    this.bountyMin = Math.trunc(Number(s.bounty_min ?? 10));
     this.serverOffset = Number(s.server_time) - Date.now() / 1000;
     this.notify();
   }
@@ -218,6 +236,16 @@ export class GameService {
     return r.leaderboard;
   }
 
+  recap(): Promise<Recap> {
+    return this.requireApi().call<Recap>('GET', '/recap');
+  }
+
+  async placeBounty(targetId: string, amount: number): Promise<Json> {
+    const r = await this.requireApi().call<Json>('POST', '/bounties', { body: { target_id: targetId, amount } });
+    await this.refreshState();
+    return r;
+  }
+
   // -------------------------------------------------------------- messages ---
   static dmChannel(a: string, b: string): string {
     const ids = [a, b].sort();
@@ -230,6 +258,7 @@ export class GameService {
       channel: String(m.channel),
       senderId: String(m.sender_id),
       at: fromEpoch(Number(m.created_at)),
+      raw: { ciphertext: String(m.ciphertext), nonce: String(m.nonce), key: m.key ?? null },
     };
     try {
       const sender = this.player(base.senderId);
@@ -252,7 +281,7 @@ export class GameService {
     }
   }
 
-  loadChannel = async (channel: string): Promise<void> => {
+  loadChannel = async (channel: string, opts: { markRead?: boolean } = {}): Promise<void> => {
     const r = await this.requireApi().call<{ channel: string; messages: Json[] }>('GET', '/messages', {
       query: { channel },
     });
@@ -260,7 +289,7 @@ export class GameService {
       r.channel,
       r.messages.map((m) => this.decode(m)),
     );
-    this.unread.set(r.channel, 0);
+    if (opts.markRead !== false) this.unread.set(r.channel, 0);
     this.notify();
   };
 

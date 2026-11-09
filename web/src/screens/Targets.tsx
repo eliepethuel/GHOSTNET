@@ -1,14 +1,14 @@
-import { MessageCircle, RefreshCw } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
-import { aliasColor } from '../lib/format';
+import { stableUnit } from '../lib/format';
 import { GameService, useGame } from '../lib/service';
-import { NEON } from '../lib/theme';
-import { AliasAvatar, Badge, Panel, SectionLabel } from '../ui/common';
+import { INK } from '../lib/theme';
+import { Badge, Fiche, Polaroid, RuleTitle, Stamp } from '../ui/common';
 import { useGuard } from '../ui/toast';
 import { useTargetSheet } from './TargetSheet';
 
-/** Onglet Cibles : tous les alias du réseau et la liste des suspects. */
+/** Onglet Cibles : un dossier par alias, et la liste des vrais noms suspects. */
 export function TargetsTab() {
   const s = useGame();
   const navigate = useNavigate();
@@ -20,73 +20,70 @@ export function TargetsTab() {
 
   return (
     <div className="scroll">
-      <div className="pad col" style={{ padding: 12 }}>
-        <div className="refresh-row">
-          <span className="muted">
-            {intact} alias intacts sur {others.length}
+      <div className="col" style={{ padding: '6px 14px 20px' }}>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <span className="caps muted">
+            {intact} alias intact{intact > 1 ? 's' : ''} sur {others.length}
           </span>
-          <button className="icon-btn small" onClick={() => void guard(s.refreshAll)} aria-label="Actualiser">
-            <RefreshCw size={18} />
+          <button className="btn btn-text" onClick={() => void guard(s.refreshAll)}>
+            Actualiser
           </button>
         </div>
 
-        <SectionLabel>Alias du réseau</SectionLabel>
-        <div className="col gap-8">
+        <RuleTitle>Dossiers ouverts</RuleTitle>
+        <div className="col gap-10">
           {others.map((p) => {
             const unread = s.playerId ? s.unreadCount(GameService.dmChannel(s.playerId, p.id)) : 0;
             const fragments = s.intel.filter((i) => i.targetId === p.id && i.kind === 'fragment').length;
             return (
-              <Panel key={p.id} padding="8px 6px 8px 12px" border={p.exposed ? 'rgba(255, 46, 99, 0.5)' : undefined}>
+              <Fiche key={p.id} style={{ padding: '12px 8px 12px 14px' }} border={p.exposed ? '#5a2a20' : undefined}>
                 <div className="row gap-8">
-                  <button className="tile grow" onClick={() => openSheet(p)}>
-                    <AliasAvatar alias={p.alias} exposed={p.exposed} />
-                    <span className="col grow">
-                      <span className="tile-title" style={{ color: p.exposed ? NEON.red : aliasColor(p.alias) }}>
+                  <button className="dossier-row grow" onClick={() => openSheet(p)}>
+                    <Polaroid seed={p.fingerprint} size={42} exposed={p.exposed} />
+                    <span className="col grow" style={{ gap: 3 }}>
+                      <span className="alias ellipsis" style={{ color: p.exposed ? INK.red : INK.paper }}>
                         {p.alias}
                       </span>
-                      <span className="tile-sub">
-                        {p.exposed ? `GRILLÉ · ${p.realName ?? ''}` : `${fragments} fragment(s) · clé ${p.fingerprint}`}
+                      <span className="caps faint" style={{ fontSize: 10.5 }}>
+                        {p.exposed ? `Identité : ${p.realName ?? ''}` : `${fragments}/5 fragments · clé ${p.fingerprint}`}
+                      </span>
+                      <span className="row gap-8" style={{ marginTop: 2 }}>
+                        {p.exposed && <Stamp rot={-4}>Grillé</Stamp>}
+                        {p.bounty > 0 && (
+                          <Stamp rot={3} variant="marker">
+                            Prime {p.bounty} ₵
+                          </Stamp>
+                        )}
                       </span>
                     </span>
                   </button>
                   <Badge count={unread}>
-                    <button
-                      className="icon-btn"
-                      title="Message privé"
-                      aria-label={`Message privé à ${p.alias}`}
-                      onClick={() => navigate(`/dm/${p.id}`)}
-                    >
-                      <MessageCircle size={22} />
+                    <button className="icon-btn" title="Ligne privée" aria-label={`Message privé à ${p.alias}`} onClick={() => navigate(`/dm/${p.id}`)}>
+                      <MessageCircle size={21} />
                     </button>
                   </Badge>
                 </div>
-              </Panel>
+              </Fiche>
             );
           })}
-          {others.length === 0 && <div className="muted">&gt; personne d'autre sur le réseau pour l'instant</div>}
+          {others.length === 0 && <div className="muted">Personne d'autre sur le réseau pour l'instant.</div>}
         </div>
 
-        <SectionLabel>Suspects (vrais noms)</SectionLabel>
-        <div className="chips">
-          {s.suspects.map((name) => {
-            const burned = exposedNames.has(name);
-            return (
-              <span
-                key={name}
-                className="chip"
-                style={{
-                  background: burned ? 'rgba(255, 46, 99, 0.15)' : undefined,
-                  borderColor: name === s.me?.realName ? NEON.cyan : burned ? NEON.red : undefined,
-                }}
-              >
-                {name}
-              </span>
-            );
-          })}
+        <RuleTitle>Suspects (vrais noms)</RuleTitle>
+        <div className="tags">
+          {s.suspects.map((name) => (
+            <span
+              key={name}
+              className={`name-tag ${exposedNames.has(name) ? 'burned' : ''} ${name === s.me?.realName ? 'me' : ''}`}
+              style={{ transform: `rotate(${((stableUnit(name) - 0.5) * 5).toFixed(1)}deg)` }}
+            >
+              {name}
+            </span>
+          ))}
         </div>
-        <div className="muted tiny" style={{ marginTop: 8 }}>
-          Bordure bleue : toi. Rouge : identité déjà démasquée.
-        </div>
+        <p className="faint tiny" style={{ marginTop: 12 }}>
+          Surligné : toi. Barré : identité déjà démasquée.
+        </p>
       </div>
     </div>
   );

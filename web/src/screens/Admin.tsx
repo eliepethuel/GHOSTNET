@@ -1,12 +1,13 @@
-import { Ban, Circle, Coins, Copy, Flag, Play, RefreshCw, Square, Trash } from 'lucide-react';
+import { Ban, Coins, Copy, Flag, Play, RefreshCw, Square, Trash } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 
 import { Api } from '../lib/api';
-import { countdown } from '../lib/format';
-import type { Json } from '../lib/models';
+import { countdown, hhmm } from '../lib/format';
+import { type Json, fromEpoch } from '../lib/models';
 import { AdminService } from '../lib/service';
-import { NEON } from '../lib/theme';
-import { AppBar, Panel, SectionLabel, Spinner, useBack } from '../ui/common';
+import { INK } from '../lib/theme';
+import { AppBar, Fiche, RuleTitle, Spinner, Stamp, useBack } from '../ui/common';
 import { Sheet, SheetItem, useOverlay } from '../ui/overlay';
 import { useGuard, useToast } from '../ui/toast';
 
@@ -33,6 +34,7 @@ export function AdminScreen() {
   const overlay = useOverlay();
   const guard = useGuard();
   const toast = useToast();
+  const navigate = useNavigate();
   const goBack = useBack('/welcome');
   const [session] = useState(() => AdminService.load());
   const api = useMemo(() => (session ? new Api(session.base, session.admin_token) : null), [session]);
@@ -56,7 +58,7 @@ export function AdminScreen() {
   if (!session || !api) {
     return (
       <div className="screen">
-        <AppBar title="> MAÎTRE DU JEU" back="/welcome" />
+        <AppBar title="Maître du Jeu" back="/welcome" />
         <div className="empty">Aucune partie de MJ sur cet appareil.</div>
       </div>
     );
@@ -71,26 +73,18 @@ export function AdminScreen() {
   const playerMenu = async (p: Json) => {
     const action = await overlay.open<'reward' | 'kick'>('sheet', (close) => (
       <Sheet>
-        <div className="green bold" style={{ padding: '0 20px 8px' }}>
+        <div className="display" style={{ padding: '0 20px 8px', fontSize: 20 }}>
           {String(p.real_name)} · {String(p.alias)}
         </div>
-        <SheetItem
-          icon={<Coins size={22} color={NEON.amber} />}
-          title="Donner des crédits (mission réussie)"
-          onClick={() => close('reward')}
-        />
-        <SheetItem icon={<Ban size={22} color={NEON.red} />} title="Exclure du réseau" onClick={() => close('kick')} />
+        <SheetItem icon={<Coins size={22} color={INK.marker} />} title="Donner des crédits (mission réussie)" onClick={() => close('reward')} />
+        <SheetItem icon={<Ban size={22} color={INK.red} />} title="Exclure du réseau" onClick={() => close('kick')} />
       </Sheet>
     ));
     if (action === 'reward') {
-      const v = await overlay.prompt({
-        title: `Crédits pour ${String(p.alias)}`,
-        label: 'Montant (négatif pour retirer)',
-        initial: '20',
-      });
+      const v = await overlay.prompt({ title: `Crédits pour ${String(p.alias)}`, label: 'Montant (négatif pour retirer)', initial: '20' });
       if (v && /^-?\d+$/.test(v)) await post('/admin/reward', { player_id: p.id, amount: Number(v) }, 'Crédits versés.');
     } else if (action === 'kick') {
-      if (await overlay.confirm({ title: `Exclure ${String(p.alias)} ?`, text: "Le joueur perd l'accès à la partie." })) {
+      if (await overlay.confirm({ title: `Exclure ${String(p.alias)} ?`, text: "Le joueur perd l'accès à la partie. Les primes sur sa tête sont remboursées." })) {
         await post('/admin/kick', { player_id: p.id }, 'Joueur exclu.');
       }
     }
@@ -100,6 +94,7 @@ export function AdminScreen() {
     const ok = await overlay.confirm({
       title: 'Supprimer la partie ?',
       text: 'Messages, fichiers, clés et scores seront effacés du serveur. Irréversible.',
+      confirmLabel: 'Supprimer',
     });
     if (!ok) return;
     const done = await guard(async () => {
@@ -128,7 +123,8 @@ export function AdminScreen() {
   return (
     <div className="screen">
       <AppBar
-        title="> MAÎTRE DU JEU"
+        title="Maître du Jeu"
+        eyebrow="Accès confidentiel"
         back="/welcome"
         actions={
           <button className="icon-btn" onClick={() => void refresh()} aria-label="Actualiser">
@@ -137,112 +133,110 @@ export function AdminScreen() {
         }
       />
       <div className="scroll">
-        <div className="pad col gap-8">
-          <Panel border={NEON.green}>
-            <div className="col gap-10">
-              <div className="bold" style={{ fontSize: 18 }}>
+        <div className="col gap-10" style={{ padding: '6px 14px 24px' }}>
+          <Fiche tab="Partie">
+            <div className="col gap-8">
+              <span className="display" style={{ fontSize: 24 }}>
                 {session.name}
-              </div>
+              </span>
               <div className="row gap-8">
-                <span className="muted">CODE</span>
-                <span className="code-big">{session.code}</span>
-                <button
-                  className="icon-btn small"
-                  aria-label="Copier le code"
-                  onClick={async () => toast((await copyText(session.code)) ? 'Code copié' : 'Copie impossible')}
-                >
+                <span className="caps muted">Code</span>
+                <span className="bold" style={{ fontSize: 30, letterSpacing: '0.3em', userSelect: 'all' }}>
+                  {session.code}
+                </span>
+                <button className="icon-btn small" aria-label="Copier le code" onClick={async () => toast((await copyText(session.code)) ? 'Code copié' : 'Copie impossible')}>
                   <Copy size={18} />
                 </button>
               </div>
-              <div className="cyan">{data ? statusText : <Spinner size={14} />}</div>
+              <span className="caps marker-text">{data ? statusText : <Spinner size={14} />}</span>
             </div>
-          </Panel>
+          </Fiche>
 
           {status === 'lobby' && (
             <button
-              className="btn btn-filled btn-block"
+              className="btn btn-paper btn-block"
               disabled={players.length < 2}
               onClick={async () => {
-                if (
-                  await overlay.confirm({
-                    title: 'Lancer la partie ?',
-                    text: 'Plus personne ne pourra rejoindre.',
-                    danger: false,
-                  })
-                ) {
+                if (await overlay.confirm({ title: 'Lancer la partie ?', text: 'Plus personne ne pourra rejoindre.', danger: false, confirmLabel: 'Lancer' })) {
                   await post('/admin/start', undefined, 'Le réseau est ouvert.');
                 }
               }}
             >
-              <Play size={18} /> {players.length < 2 ? 'IL FAUT 2 JOUEURS MINIMUM' : 'LANCER LA PARTIE'}
+              <Play size={17} /> {players.length < 2 ? 'Il faut 2 joueurs minimum' : 'Lancer la partie'}
             </button>
           )}
 
           {status === 'running' && (
             <>
               <button
-                className="btn btn-filled btn-block"
+                className="btn btn-paper btn-block"
                 onClick={async () => {
-                  const t = await overlay.prompt({
-                    title: 'Mission du jour',
-                    label: 'Texte de la mission',
-                    placeholder: 'ex. Envoyez une photo de votre bureau',
-                  });
+                  const t = await overlay.prompt({ title: 'Mission du jour', label: 'Texte de la mission', placeholder: 'ex. Envoyez une photo de votre bureau' });
                   if (t) await post('/admin/mission', { text: t }, 'Mission publiée.');
                 }}
               >
-                <Flag size={18} /> PUBLIER UNE MISSION
+                <Flag size={17} /> Publier une mission
               </button>
               <button
-                className="btn btn-outlined btn-block"
+                className="btn btn-line btn-block"
                 onClick={async () => {
-                  if (await overlay.confirm({ title: 'Terminer la partie ?', text: 'Tous les alias seront révélés.' })) {
+                  if (await overlay.confirm({ title: 'Terminer la partie ?', text: 'Tous les alias seront révélés.', confirmLabel: 'Terminer' })) {
                     await post('/admin/end', undefined, 'Partie terminée.');
                   }
                 }}
               >
-                <Square size={16} color={NEON.red} /> TERMINER ET RÉVÉLER
+                <Square size={15} color={INK.red} /> Terminer et révéler
               </button>
             </>
           )}
 
-          <SectionLabel>Joueurs (confidentiel)</SectionLabel>
-          {players.length === 0 && <div className="muted">&gt; personne pour l'instant</div>}
+          {status === 'ended' && (
+            <button className="btn btn-paper btn-block" onClick={() => navigate('/reveal?mj=1')}>
+              Révélation finale
+            </button>
+          )}
+
+          <RuleTitle>Joueurs · confidentiel</RuleTitle>
+          {players.length === 0 && <div className="muted">Personne pour l'instant.</div>}
           {players.map((p) => {
             const kicked = p.kicked === true;
             const exposed = p.exposed === true;
             return (
               <button
                 key={String(p.id)}
-                className="tile"
+                className="dossier-row"
                 style={{ opacity: kicked ? 0.4 : 1, padding: '6px 0' }}
                 disabled={kicked}
                 onClick={() => void playerMenu(p)}
               >
-                <Circle size={10} fill={p.online ? NEON.green : NEON.muted} color={p.online ? NEON.green : NEON.muted} />
+                <span style={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', background: p.online ? INK.ok : INK.rule2 }} />
                 <span className="col grow">
-                  <span style={{ color: exposed ? NEON.red : NEON.text }}>
-                    {String(p.real_name)} → {String(p.alias)}
+                  <span>
+                    <span className="bold">{String(p.real_name)}</span> <span className="muted">→</span>{' '}
+                    <span className="display" style={{ fontSize: 16, color: exposed ? INK.red : INK.paper }}>
+                      {String(p.alias)}
+                    </span>
                   </span>
-                  <span className="tile-sub">
-                    {String(p.score)} pts · {String(p.credits)} ₵{exposed ? ' · GRILLÉ' : ''}
-                    {kicked ? ' · EXCLU' : ''}
+                  <span className="caps faint" style={{ fontSize: 10 }}>
+                    {String(p.score)} pts · {String(p.credits)} ₵{kicked ? ' · exclu' : ''}
                   </span>
                 </span>
+                {exposed && <Stamp rot={-5}>Grillé</Stamp>}
               </button>
             );
           })}
 
-          <SectionLabel>Journal public</SectionLabel>
+          <RuleTitle>Journal public</RuleTitle>
           {events.map((e) => (
-            <div key={String(e.id)} className="small" style={{ lineHeight: 1.4 }}>
-              » {String(e.text)}
+            <div key={String(e.id)} className="telex">
+              <span className="meta muted">{hhmm(fromEpoch(Number(e.created_at)))}</span>
+              <span className="small">{String(e.text)}</span>
             </div>
           ))}
 
-          <div style={{ height: 16 }} />
+          <div style={{ height: 14 }} />
           <button className="btn btn-text red" onClick={() => void deleteGame()}>
-            <Trash size={18} /> Supprimer la partie du serveur
+            <Trash size={16} /> Supprimer la partie du serveur
           </button>
         </div>
       </div>

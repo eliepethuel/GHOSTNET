@@ -1,0 +1,43 @@
+import { type CSSProperties, useEffect, useState } from 'react';
+
+const GLYPHS = '█▓▒░#%&@$*+=/<>';
+const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+const noise = (text: string, from: number) => {
+  let out = text.slice(0, from);
+  for (let i = from; i < text.length; i++) out += text[i] === ' ' ? ' ' : GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+  return out;
+};
+
+/** Texte qui se « déchiffre » sous les yeux : du bruit, puis les lettres une à une. */
+export function ScrambleText(props: { text: string; className?: string; style?: CSSProperties; duration?: number; delay?: number }) {
+  const { text, className, style, duration = 700, delay = 0 } = props;
+  const [shown, setShown] = useState(() => (reduceMotion() ? text : '█'.repeat(text.length)));
+
+  useEffect(() => {
+    if (reduceMotion()) {
+      setShown(text);
+      return;
+    }
+    let raf = 0;
+    const start = performance.now() + delay;
+    const tick = (t: number) => {
+      if (t < start) {
+        setShown('█'.repeat(text.length));
+      } else {
+        const p = Math.min(1, (t - start) / duration);
+        setShown(p >= 1 ? text : noise(text, Math.floor(p * text.length)));
+        if (p >= 1) return;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [text, duration, delay]);
+
+  return (
+    <span className={className} style={style} aria-label={text}>
+      <span aria-hidden>{shown}</span>
+    </span>
+  );
+}

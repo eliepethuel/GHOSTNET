@@ -1,42 +1,68 @@
-import { ArrowLeft, EyeOff, UserX } from 'lucide-react';
-import type { CSSProperties, ReactNode } from 'react';
+import { ArrowLeft } from 'lucide-react';
+import { type CSSProperties, type ReactNode, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-import { aliasColor, withAlpha } from '../lib/format';
-import { NEON } from '../lib/theme';
+import { stableUnit } from '../lib/format';
+import { drawMask } from '../lib/mask';
+import { INK } from '../lib/theme';
 
-export function Panel(props: {
+/** Fiche cartonnée, avec un onglet de chemise optionnel. */
+export function Fiche(props: {
   children: ReactNode;
-  border?: string;
-  padding?: number | string;
+  tab?: string;
   className?: string;
   style?: CSSProperties;
+  border?: string;
 }) {
-  const { children, border, padding, className, style } = props;
+  const { children, tab, className, style, border } = props;
   return (
-    <div
-      className={`panel ${className ?? ''}`}
-      style={{ ...(border ? { borderColor: border } : {}), ...(padding !== undefined ? { padding } : {}), ...style }}
-    >
+    <div className={`fiche ${tab ? 'tabbed' : ''} ${className ?? ''}`} style={{ ...(border ? { borderColor: border } : {}), ...style }}>
+      {tab && <span className="fiche-tab" style={border ? { borderColor: border } : undefined}>{tab}</span>}
       {children}
     </div>
   );
 }
 
-export const SectionLabel = ({ children }: { children: string }) => (
-  <div className="section-label">{`// ${children}`}</div>
-);
+export const RuleTitle = ({ children }: { children: ReactNode }) => <div className="rule-title">{children}</div>;
 
-export function AliasAvatar({ alias, exposed = false, size = 40 }: { alias: string; exposed?: boolean; size?: number }) {
-  const c = exposed ? NEON.red : aliasColor(alias);
-  const Icon = exposed ? UserX : EyeOff;
+/** Masque génératif d'un alias (graine = empreinte de sa clé publique). */
+export function Mask({ seed, size, ink = INK.ink }: { seed: string; size: number; ink?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (ref.current) drawMask(ref.current, seed, ink);
+  }, [seed, ink]);
+  return <canvas ref={ref} className="mask" width={64} height={64} style={{ width: size, height: size }} aria-hidden />;
+}
+
+/** Photo d'identité façon polaroïd ; barrée de rouge quand l'alias est grillé. */
+export function Polaroid(props: { seed: string; size?: number; exposed?: boolean; taped?: boolean; tilt?: boolean }) {
+  const { seed, size = 40, exposed = false, taped = false, tilt = true } = props;
+  const angle = tilt ? (stableUnit(seed) - 0.5) * 8 : 0;
+  const pad = Math.max(3, Math.round(size * 0.09));
   return (
     <span
-      className="avatar"
+      className={`polaroid ${taped ? 'taped' : ''} ${exposed ? 'burned' : ''}`}
+      style={{ padding: `${pad}px ${pad}px ${Math.round(size * 0.24)}px`, transform: `rotate(${angle.toFixed(1)}deg)` }}
       aria-hidden
-      style={{ width: size, height: size, borderRadius: size * 0.22, borderColor: c, background: withAlpha(c, 0.12), color: c }}
     >
-      <Icon size={size * 0.5} />
+      <Mask seed={seed} size={size} ink={exposed ? '#4a1810' : INK.ink} />
+      {exposed && (
+        <svg className="x" viewBox="0 0 10 10" preserveAspectRatio="none">
+          <path d="M1 1 L9 9 M9 1 L1 9" stroke={INK.red} strokeWidth="0.9" strokeLinecap="round" />
+        </svg>
+      )}
+    </span>
+  );
+}
+
+export function Stamp(props: { children: ReactNode; rot?: number; variant?: 'red' | 'marker' | 'paper'; slam?: boolean; style?: CSSProperties }) {
+  const { children, rot = -6, variant = 'red', slam = false, style } = props;
+  return (
+    <span
+      className={`stamp ${variant === 'red' ? '' : variant} ${slam ? 'slam' : ''}`}
+      style={{ ['--rot' as string]: `${rot}deg`, transform: `rotate(${rot}deg)`, ...style }}
+    >
+      {children}
     </span>
   );
 }
@@ -64,7 +90,8 @@ export function useBack(fallback: string): () => void {
   };
 }
 
-export function AppBar({ title, back, actions }: { title: ReactNode; back?: string; actions?: ReactNode }) {
+export function AppBar(props: { title: ReactNode; eyebrow?: string; lead?: ReactNode; back?: string; actions?: ReactNode }) {
+  const { title, eyebrow, lead, back, actions } = props;
   const goBack = useBack(back ?? '/');
   return (
     <header className="appbar">
@@ -73,7 +100,15 @@ export function AppBar({ title, back, actions }: { title: ReactNode; back?: stri
           <ArrowLeft size={22} />
         </button>
       )}
-      <div className="appbar-title">{title}</div>
+      <div className="appbar-title">
+        {lead}
+        <span className="grow" style={{ minWidth: 0 }}>
+          {eyebrow && <span className="eyebrow">{eyebrow}</span>}
+          <span className="display ellipsis" style={{ display: 'block' }}>
+            {title}
+          </span>
+        </span>
+      </div>
       {actions}
     </header>
   );

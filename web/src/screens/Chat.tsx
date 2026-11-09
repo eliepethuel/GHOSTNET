@@ -1,15 +1,15 @@
-import { Bug, Camera, CirclePlus, File as FileIcon, Image as ImageIcon, Paperclip, Send, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { Bug, Camera, File as FileIcon, Image as ImageIcon, Paperclip, Plus, Send, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 
 import { toBlob } from '../lib/bytes';
-import { aliasColor, hhmm, humanSize, withAlpha } from '../lib/format';
+import { hhmm, humanSize } from '../lib/format';
 import { pickFile, readPickedFile, saveBytes, scrubImage } from '../lib/media';
 import type { ChatMessage } from '../lib/models';
 import { GameService, game, useGame } from '../lib/service';
-import { NEON } from '../lib/theme';
-import { AliasAvatar, AppBar, Spinner } from '../ui/common';
-import { Sheet, SheetItem, useOverlay } from '../ui/overlay';
+import { INK } from '../lib/theme';
+import { AppBar, Polaroid, Spinner } from '../ui/common';
+import { Dialog, Sheet, SheetItem, useOverlay } from '../ui/overlay';
 import { useGuard } from '../ui/toast';
 import { useTargetSheet } from './TargetSheet';
 
@@ -24,8 +24,8 @@ export function DmScreen() {
   if (!me || !other) {
     return (
       <div className="screen">
-        <AppBar title="> MESSAGE PRIVÉ" back="/home?tab=cibles" />
-        <div className="empty">{s.players.length ? '> alias introuvable' : <Spinner />}</div>
+        <AppBar title="Ligne privée" back="/home?tab=cibles" />
+        <div className="empty">{s.players.length ? 'Alias introuvable.' : <Spinner />}</div>
       </div>
     );
   }
@@ -35,15 +35,12 @@ export function DmScreen() {
     <div className="screen">
       <AppBar
         back="/home?tab=cibles"
-        title={
-          <>
-            <AliasAvatar alias={other.alias} exposed={other.exposed} size={28} />
-            <span>{other.alias}</span>
-          </>
-        }
+        eyebrow="Ligne privée chiffrée"
+        title={other.alias}
+        lead={<Polaroid seed={other.fingerprint} size={28} exposed={other.exposed} />}
         actions={
-          <button className="icon-btn" title="Outils et accusation" aria-label="Outils et accusation" onClick={() => openSheet(other)}>
-            <Bug size={22} />
+          <button className="icon-btn" title="Dossier : outils et accusation" aria-label="Ouvrir le dossier" onClick={() => openSheet(other)}>
+            <Bug size={21} />
           </button>
         }
       />
@@ -53,6 +50,27 @@ export function DmScreen() {
 }
 
 type Attachment = { kind: 'photo' | 'file'; keepName: boolean; file: Promise<File | null> };
+
+/** Appui long (ou clic droit) : ouvre la vue serveur du message. */
+function useLongPress(onLong: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const clear = () => clearTimeout(timer.current);
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.pointerType === 'mouse') return;
+      clear();
+      timer.current = setTimeout(onLong, 550);
+    },
+    onPointerUp: clear,
+    onPointerLeave: clear,
+    onPointerMove: clear,
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      clear();
+      onLong();
+    },
+  };
+}
 
 export function ChatView({ channel, trackOpen = false }: { channel: string; trackOpen?: boolean }) {
   const s = useGame();
@@ -103,24 +121,19 @@ export function ChatView({ channel, trackOpen = false }: { channel: string; trac
     const picked = await overlay.open<Attachment>('sheet', (close) => (
       <Sheet>
         <SheetItem
-          icon={<ImageIcon size={22} color={NEON.green} />}
+          icon={<ImageIcon size={22} />}
           title="Photo de la galerie"
+          subtitle="Ré-encodée sans GPS ni métadonnées"
           onClick={() => close({ kind: 'photo', keepName: false, file: pickFile({ accept: 'image/*' }) })}
         />
         <SheetItem
-          icon={<Camera size={22} color={NEON.green} />}
+          icon={<Camera size={22} />}
           title="Prendre une photo"
-          onClick={() =>
-            close({ kind: 'photo', keepName: false, file: pickFile({ accept: 'image/*', capture: 'environment' }) })
-          }
+          onClick={() => close({ kind: 'photo', keepName: false, file: pickFile({ accept: 'image/*', capture: 'environment' }) })}
         />
+        <SheetItem icon={<Paperclip size={22} />} title="Fichier (nom masqué)" onClick={() => close({ kind: 'file', keepName: false, file: pickFile() })} />
         <SheetItem
-          icon={<Paperclip size={22} color={NEON.green} />}
-          title="Fichier (nom masqué)"
-          onClick={() => close({ kind: 'file', keepName: false, file: pickFile() })}
-        />
-        <SheetItem
-          icon={<Paperclip size={22} color={NEON.amber} />}
+          icon={<Paperclip size={22} color={INK.marker} />}
           title="Fichier (garder le nom)"
           subtitle="Un nom de fichier peut te trahir"
           onClick={() => close({ kind: 'file', keepName: true, file: pickFile() })}
@@ -153,22 +166,23 @@ export function ChatView({ channel, trackOpen = false }: { channel: string; trac
           <Spinner size={28} />
         </div>
       ) : msgs.length === 0 ? (
-        <div className="empty">&gt; canal vide. Lance la conversation.</div>
+        <div className="empty">Canal vide. Lance la conversation.</div>
       ) : (
         <div className="messages">
           {[...msgs].reverse().map((m) => (
             <Bubble key={m.id} msg={m} />
           ))}
+          <div className="hint-line">Appui long sur un message : ce que voit le serveur</div>
         </div>
       )}
       <div className="composer">
         <button className="icon-btn" onClick={() => void attach()} disabled={sending} aria-label="Joindre une photo ou un fichier">
-          <CirclePlus size={24} />
+          <Plus size={22} />
         </button>
         <textarea
           className="input"
           rows={Math.min(4, Math.max(1, input.split('\n').length))}
-          placeholder="message chiffré..."
+          placeholder="message chiffré…"
           enterKeyHint="send"
           value={input}
           onChange={(e) => setInput(e.target.value)}
@@ -179,32 +193,55 @@ export function ChatView({ channel, trackOpen = false }: { channel: string; trac
             }
           }}
         />
-        <button className="icon-btn filled" onClick={() => void sendText()} disabled={sending} aria-label="Envoyer">
-          {sending ? <Spinner /> : <Send size={20} />}
+        <button className="icon-btn send" onClick={() => void sendText()} disabled={sending} aria-label="Envoyer">
+          {sending ? <Spinner /> : <Send size={19} />}
         </button>
       </div>
     </>
   );
 }
 
+function ServerView({ msg, close }: { msg: ChatMessage; close: () => void }) {
+  const json = JSON.stringify(
+    { channel: msg.channel, sender_id: msg.senderId, created_at: msg.at.getTime() / 1000, ...msg.raw },
+    null,
+    2,
+  );
+  return (
+    <Dialog
+      title="Ce que voit le serveur"
+      actions={
+        <button className="btn btn-text" autoFocus onClick={close}>
+          Fermer
+        </button>
+      }
+    >
+      <p className="memo small" style={{ margin: 0 }}>
+        Le serveur stocke et relaie exactement ceci. Sans ta clé privée, impossible d'en tirer le texte : seuls les
+        destinataires peuvent ouvrir la clé emballée qui leur est destinée.
+      </p>
+      <pre className="cipher-view">{json}</pre>
+    </Dialog>
+  );
+}
+
 function Bubble({ msg }: { msg: ChatMessage }) {
   const s = useGame();
+  const overlay = useOverlay();
   const openSheet = useTargetSheet();
   const mine = msg.senderId === s.playerId;
   const sender = s.player(msg.senderId);
-  const alias = sender?.alias ?? '???';
-  const color = sender?.exposed ? NEON.red : aliasColor(alias);
+  const press = useLongPress(() => void overlay.open<void>('dialog', (close) => <ServerView msg={msg} close={() => close()} />));
   return (
-    <div className={`bubble ${mine ? 'mine' : ''}`} style={mine ? undefined : { borderColor: withAlpha(color, 0.4) }}>
+    <div className={`bubble ${mine ? 'mine' : ''}`} {...press}>
       {!mine && (
-        <button
-          className="bubble-sender"
-          style={{ color }}
-          disabled={!sender || sender.id === s.playerId}
-          onClick={() => sender && openSheet(sender)}
-        >
-          {sender?.realName ? `${alias} (${sender.realName})` : alias}
-        </button>
+        <div className="bubble-head">
+          {sender && <Polaroid seed={sender.fingerprint} size={16} exposed={sender.exposed} tilt={false} />}
+          <button className="bubble-sender" disabled={!sender} onClick={() => sender && openSheet(sender)}>
+            {sender?.alias ?? '???'}
+            {sender?.realName && <span className="real">{sender.realName.toUpperCase()}</span>}
+          </button>
+        </div>
       )}
       <BubbleContent msg={msg} />
       <div className="bubble-time">{hhmm(msg.at)}</div>
@@ -216,11 +253,7 @@ function BubbleContent({ msg }: { msg: ChatMessage }) {
   const guard = useGuard();
   switch (msg.type) {
     case 'image':
-      return msg.fileId && msg.fileKey ? (
-        <EncryptedImage fileId={msg.fileId} fileKey={msg.fileKey} />
-      ) : (
-        <span className="red">[image illisible]</span>
-      );
+      return msg.fileId && msg.fileKey ? <EncryptedImage fileId={msg.fileId} fileKey={msg.fileKey} /> : <span className="red">[image illisible]</span>;
     case 'file':
       return (
         <button
@@ -232,10 +265,12 @@ function BubbleContent({ msg }: { msg: ChatMessage }) {
             })
           }
         >
-          <FileIcon size={22} color={NEON.cyan} />
+          <FileIcon size={22} />
           <span className="col">
-            <span className="cyan">{msg.fileName ?? 'fichier'}</span>
-            <span className="muted tiny">{humanSize(msg.size)} · cliquer pour télécharger</span>
+            <span className="bold">{msg.fileName ?? 'fichier'}</span>
+            <span className="tiny" style={{ opacity: 0.7 }}>
+              {humanSize(msg.size)} · cliquer pour télécharger
+            </span>
           </span>
         </button>
       );
@@ -269,12 +304,12 @@ function EncryptedImage({ fileId, fileKey }: { fileId: string; fileKey: string }
   }, [fileId, fileKey]);
 
   if (failed) return <span className="red">[image illisible]</span>;
-  if (!url) return <div className="img-placeholder">&gt; déchiffrement...</div>;
+  if (!url) return <div className="img-placeholder caps">déchiffrement…</div>;
 
   const openViewer = () =>
     void overlay.open<void>('full', (close) => (
       <div className="full">
-        <div className="appbar" style={{ background: '#000' }}>
+        <div className="appbar">
           <button className="icon-btn" onClick={() => close()} aria-label="Fermer">
             <X size={24} />
           </button>

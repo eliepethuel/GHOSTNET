@@ -12,6 +12,7 @@ export interface Player {
   fingerprint: string;
   exposed: boolean;
   realName: string | null;
+  bounty: number;
 }
 
 export const parsePlayer = (j: Json): Player => ({
@@ -21,6 +22,7 @@ export const parsePlayer = (j: Json): Player => ({
   fingerprint: String(j.fingerprint),
   exposed: j.exposed === true,
   realName: typeof j.real_name === 'string' ? j.real_name : null,
+  bounty: Math.trunc(Number(j.bounty ?? 0)),
 });
 
 export interface Effect {
@@ -96,6 +98,8 @@ export interface ChatMessage {
   fileKey?: string | null;
   fileName?: string | null;
   size?: number | null;
+  /** Ce que le serveur a réellement reçu et stocké (pour la « vue serveur »). */
+  raw: { ciphertext: string; nonce: string; key: unknown };
 }
 
 export interface GameEvent {
@@ -142,4 +146,29 @@ export interface LeaderboardRow {
   score: number;
   exposed?: boolean;
   real_name?: string | null;
+}
+
+/** Révélation finale (GET /recap). */
+export interface RecapPlayer {
+  id: string;
+  alias: string;
+  real_name: string;
+  fingerprint: string;
+  score: number;
+  exposed: boolean;
+  exposed_by: string | null;
+  unmasked: number;
+  attacks: number;
+  messages: number;
+  accuse_ok: number;
+  accuse_wrong: number;
+  bounty_earned: number;
+}
+
+export interface Recap {
+  game: { id: string; name: string; code: string; days: number; started_at: number | null; ended_at: number | null };
+  players: RecapPlayer[];
+  awards: { key: string; title: string; player_id: string; detail: string }[];
+  links: { a: string; b: string; count: number }[];
+  totals: { public_messages: number; dm_messages: number; attacks: number; unmasked: number };
 }

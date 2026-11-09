@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { useGame } from '../lib/service';
 import { ServerConfig } from '../lib/storage';
-import { AppBar, SectionLabel, Spinner } from '../ui/common';
+import { AppBar, RuleTitle, Spinner } from '../ui/common';
 import { useGuard, useToast } from '../ui/toast';
 
 const QUESTIONS: [key: string, label: string, hint: string][] = [
@@ -49,10 +49,10 @@ export function JoinScreen() {
 
   return (
     <div className="screen">
-      <AppBar title="> REJOINDRE" back="/welcome" />
+      <AppBar title="Adhésion au réseau" eyebrow="Formulaire 7-B" back="/welcome" />
       <div className="scroll">
         <form
-          className="pad-lg col gap-12"
+          className="pad col gap-12"
           onSubmit={(e) => {
             e.preventDefault();
             void join();
@@ -75,19 +75,13 @@ export function JoinScreen() {
           </label>
           <label className="field">
             <span className="field-label">Ton vrai nom</span>
-            <input
-              className="input"
-              value={name}
-              autoCapitalize="words"
-              autoComplete="name"
-              onChange={(e) => setName(e.target.value)}
-            />
-            <span className="field-helper">Visible dans la liste des suspects, jamais relié à ton alias</span>
+            <input className="input" value={name} autoCapitalize="words" autoComplete="name" onChange={(e) => setName(e.target.value)} />
+            <span className="field-helper">Visible dans la liste des suspects, jamais relié à ton alias.</span>
           </label>
 
-          <SectionLabel>Questionnaire secret</SectionLabel>
-          <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.4 }}>
-            Ces réponses deviennent tes fragments : les autres pourront les extraire avec des outils. Réponds vrai, mais
+          <RuleTitle>Questionnaire secret</RuleTitle>
+          <p className="memo small" style={{ margin: 0 }}>
+            Ces réponses deviennent tes fragments : les autres pourront les extraire avec leurs outils. Réponds vrai, mais
             rien de sensible.
           </p>
           {QUESTIONS.map(([key, label, hint]) => (
@@ -104,13 +98,11 @@ export function JoinScreen() {
 
           <label className="checkbox-row" style={{ marginTop: 4 }}>
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            <span>
-              J'accepte les règles : mes réponses servent d'indices, mes heures d'activité peuvent être tracées en jeu.
-            </span>
+            <span>J'accepte les règles : mes réponses servent d'indices, mes heures d'activité peuvent être tracées en jeu.</span>
           </label>
 
-          <button className="btn btn-filled btn-block" type="submit" disabled={busy} style={{ marginTop: 8 }}>
-            {busy ? <Spinner /> : 'GÉNÉRER MES CLÉS ET ENTRER'}
+          <button className="btn btn-paper btn-block" type="submit" disabled={busy} style={{ marginTop: 8 }}>
+            {busy ? <Spinner /> : 'Générer mes clés et entrer'}
           </button>
         </form>
       </div>

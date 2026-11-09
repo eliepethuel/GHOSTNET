@@ -7,7 +7,9 @@ import { BootScreen } from './screens/Boot';
 import { DmScreen } from './screens/Chat';
 import { CreateGameScreen } from './screens/CreateGame';
 import { HomeScreen } from './screens/Home';
+import { ImportScreen } from './screens/Import';
 import { JoinScreen } from './screens/Join';
+import { RevealScreen } from './screens/Reveal';
 import { WelcomeScreen } from './screens/Welcome';
 import { OverlayProvider } from './ui/overlay';
 import { ToastProvider } from './ui/toast';
@@ -72,6 +74,8 @@ function Shell() {
         <Route path="/create" element={<CreateGameScreen />} />
       </Route>
       <Route path="/admin" element={<AdminScreen />} />
+      <Route path="/import" element={<ImportScreen />} />
+      <Route path="/reveal" element={<RevealScreen />} />
       <Route element={<RequireSession />}>
         <Route path="/home" element={<HomeScreen />} />
         <Route path="/dm/:playerId" element={<DmScreen />} />

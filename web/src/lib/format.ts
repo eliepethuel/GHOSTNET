@@ -1,5 +1,3 @@
-import { NEON } from './theme';
-
 const pad = (n: number) => n.toString().padStart(2, '0');
 
 export const hhmm = (d: Date): string => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -20,17 +18,21 @@ export function humanSize(bytes: number | null | undefined): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} Mo`;
 }
 
-const PALETTE = [NEON.green, NEON.cyan, NEON.amber, '#B98CFF', '#FF8A5B', '#7CFFCB'];
-
-/** Couleur stable par alias. */
-export function aliasColor(alias: string): string {
-  let sum = 0;
-  for (let i = 0; i < alias.length; i++) sum += alias.charCodeAt(i);
-  return PALETTE[sum % PALETTE.length];
-}
-
 /** Ajoute une opacité à une couleur #RRGGBB. */
 export const withAlpha = (hex: string, alpha: number): string =>
   `${hex}${Math.round(alpha * 255)
     .toString(16)
     .padStart(2, '0')}`;
+
+/** Nombre stable 0..1 dérivé d'un texte (largeurs de caviardage, inclinaisons). */
+export function stableUnit(text: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return (h % 1000) / 1000;
+}
+
+/** « 13 h », ou « 13 h et 22 h » pour une liste d'heures. */
+export const hoursLabel = (hours: number[]): string => hours.map((h) => `${h} h`).join(', ').replace(/, ([^,]*)$/, ' et $1');

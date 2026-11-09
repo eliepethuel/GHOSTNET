@@ -27,7 +27,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const show = useCallback<ShowToast>(
     (text, opts = {}) => {
       const id = ++seq;
-      const color = opts.color ?? (opts.error ? 'var(--red)' : 'var(--text)');
+      const color = opts.color ?? (opts.error ? 'var(--red)' : 'var(--paper)');
       setToasts((t) => [...t.slice(-2), { id, text, color }]);
       setTimeout(() => dismiss(id), opts.duration ?? (opts.error ? 4000 : 3000));
     },
