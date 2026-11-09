@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+backend/.env/
+
+# Données du serveur : jetons, vrais noms et fichiers chiffrés des joueurs
+*.db
+*.db-journal
+data/
+
+# Clé privée des notifications push (créée au premier démarrage du serveur)
+*.pem
+
+# Node / build
+node_modules/
+dist/
+
+# Éditeurs et système
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
