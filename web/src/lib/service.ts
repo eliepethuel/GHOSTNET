@@ -57,6 +57,7 @@ export class GameService {
 
   private listeners = new Set<() => void>();
   private alertListeners = new Set<(e: GameEvent) => void>();
+  private messageListeners = new Set<(m: ChatMessage) => void>();
   private version = 0;
   private ws: WebSocket | null = null;
   private hb: ReturnType<typeof setInterval> | undefined;
@@ -86,6 +87,14 @@ export class GameService {
     this.alertListeners.add(listener);
     return () => {
       this.alertListeners.delete(listener);
+    };
+  }
+
+  /** Nouveau message reçu en direct (pour le son, par exemple). */
+  onMessage(listener: (m: ChatMessage) => void): () => void {
+    this.messageListeners.add(listener);
+    return () => {
+      this.messageListeners.delete(listener);
     };
   }
 
@@ -412,7 +421,10 @@ export class GameService {
         if (!this.player(String(m.sender_id))) await this.refreshState();
         const msg = this.decode(m);
         const list = this.channels.get(msg.channel) ?? [];
-        if (!list.some((x) => x.id === msg.id)) this.channels.set(msg.channel, [...list, msg]);
+        if (!list.some((x) => x.id === msg.id)) {
+          this.channels.set(msg.channel, [...list, msg]);
+          for (const l of this.messageListeners) l(msg);
+        }
         if (!this.openChannels.has(msg.channel) && msg.senderId !== this.playerId) {
           this.unread.set(msg.channel, this.unreadCount(msg.channel) + 1);
         }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { stableUnit } from '../lib/format';
+import { sound } from '../lib/sound';
 import { ScrambleText } from './ScrambleText';
 
 /**
@@ -12,7 +13,10 @@ export function Redacted({ value, seed }: { value: string | null | undefined; se
   const [fresh, setFresh] = useState(false);
 
   useEffect(() => {
-    if (!previous.current && value) setFresh(true);
+    if (!previous.current && value) {
+      setFresh(true);
+      sound.play('decrypt');
+    }
     previous.current = value;
   }, [value]);
 

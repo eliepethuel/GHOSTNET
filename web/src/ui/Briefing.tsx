@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { RULES, toolCost } from '../lib/rules';
 import { game, useGame } from '../lib/service';
+import { sound } from '../lib/sound';
 import { store } from '../lib/storage';
 import { Fiche, Polaroid, Stamp } from './common';
 import { type CloseFn, useOverlay } from './overlay';
@@ -141,6 +142,7 @@ export function BriefingBanner() {
     if (!gameId || store.get(seenKey(gameId))) return;
     const id = setTimeout(() => {
       setVisible(true);
+      sound.play('telex');
       try {
         navigator.vibrate?.([60, 40, 60]);
       } catch {

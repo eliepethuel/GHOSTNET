@@ -6,8 +6,10 @@ import { useNavigate } from 'react-router-dom';
 import { hasEffect } from '../lib/models';
 import { type PushState, disablePush, enablePush, pushState } from '../lib/push';
 import { game, useGame } from '../lib/service';
+import { sound } from '../lib/sound';
 import { INK } from '../lib/theme';
 import { MIN_PASSPHRASE, sealSession } from '../lib/transfer';
+import { SoundSettings } from '../ui/SoundToggle';
 import { Fiche, Polaroid, RuleTitle, Spinner, Stamp } from '../ui/common';
 import { type CloseFn, Dialog, Sheet, useOverlay } from '../ui/overlay';
 import { useMissionOrder } from '../ui/Briefing';
@@ -76,6 +78,7 @@ function TransferSheet() {
       const url = `${origin.replace(/\/+$/, '')}/#/import?d=${code}`;
       const qr = await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 520, color: { dark: '#13110D', light: '#E9E2D2' } });
       setResult({ url, code, qr });
+      sound.play('decrypt');
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -235,7 +238,10 @@ export function ProfileTab() {
     setBusy(true);
     const r = await guard(() => s.useTool('FIREWALL'));
     setBusy(false);
-    if (r) toast('Pare-feu actif pour 12 h.');
+    if (r) {
+      sound.play('shield');
+      toast('Pare-feu actif pour 12 h.');
+    }
   };
 
   const honeypot = async () => {
@@ -245,7 +251,10 @@ export function ProfileTab() {
     setBusy(true);
     const r = await guard(() => s.useTool('HONEYPOT', { fakeKey: choice.key, fakeValue: choice.value }));
     setBusy(false);
-    if (r) toast('Honeypot posé.');
+    if (r) {
+      sound.play('trap');
+      toast('Honeypot posé.');
+    }
   };
 
   const leaderboard = async () => {
@@ -349,6 +358,9 @@ export function ProfileTab() {
 
         <RuleTitle>Alertes</RuleTitle>
         <NotificationsRow />
+
+        <RuleTitle>Son</RuleTitle>
+        <SoundSettings />
 
         <RuleTitle>Identité</RuleTitle>
         <button className="btn btn-line btn-block" onClick={() => void overlay.open<void>('sheet', () => <TransferSheet />)}>

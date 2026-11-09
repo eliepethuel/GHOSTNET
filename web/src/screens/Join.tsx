@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useGame } from '../lib/service';
+import { sound } from '../lib/sound';
 import { ServerConfig } from '../lib/storage';
 import { AppBar, RuleTitle, Spinner } from '../ui/common';
 import { useGuard, useToast } from '../ui/toast';
@@ -51,7 +52,10 @@ export function JoinScreen() {
       return true;
     });
     setBusy(false);
-    if (ok) navigate('/home', { replace: true });
+    if (ok) {
+      sound.play('access');
+      navigate('/home', { replace: true });
+    }
   };
 
   return (

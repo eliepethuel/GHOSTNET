@@ -7,6 +7,7 @@ import { hhmm, humanSize } from '../lib/format';
 import { pickFile, readPickedFile, saveBytes, scrubImage } from '../lib/media';
 import type { ChatMessage } from '../lib/models';
 import { GameService, game, useGame } from '../lib/service';
+import { sound } from '../lib/sound';
 import { INK } from '../lib/theme';
 import { AppBar, Polaroid, Spinner } from '../ui/common';
 import { Dialog, Sheet, SheetItem, useOverlay } from '../ui/overlay';
@@ -110,6 +111,7 @@ export function ChatView({ channel, trackOpen = false }: { channel: string; trac
       return true;
     });
     if (ok) {
+      sound.play('send');
       setInput('');
       afterSend();
     }
@@ -153,7 +155,10 @@ export function ChatView({ channel, trackOpen = false }: { channel: string; trac
       }
       return true;
     });
-    if (ok) afterSend();
+    if (ok) {
+      sound.play('send');
+      afterSend();
+    }
     setSending(false);
   };
 

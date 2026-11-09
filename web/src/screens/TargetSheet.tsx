@@ -5,6 +5,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { countdown, hhmm, hoursLabel } from '../lib/format';
 import type { Player } from '../lib/models';
 import { GameService, game, useGame } from '../lib/service';
+import { sound } from '../lib/sound';
 import { STYLO_MIN_MESSAGES, analyzeStyle } from '../lib/stylo';
 import { INK } from '../lib/theme';
 import { Redacted } from '../ui/Redacted';
@@ -125,6 +126,7 @@ function TargetSheet({ target, close }: { target: Player; close: CloseFn<void> }
     const r = await guard(() => s.useTool(tool, { targetId: t.id }));
     setBusy(false);
     if (!r) return;
+    sound.play(r.result === 'blocked' ? 'denied' : tool === 'SCAN' ? 'scan' : tool === 'TRACE' ? 'radar' : 'ping');
     const intel = r.intel as { kind?: string; content?: { slots?: number[] } } | undefined;
     await overlay.alert({
       title: `${tool} ${r.result === 'blocked' ? 'bloqué' : 'terminé'}`,
@@ -152,7 +154,10 @@ function TargetSheet({ target, close }: { target: Player; close: CloseFn<void> }
     setBusy(true);
     const r = await guard(() => s.placeBounty(t.id, amount));
     setBusy(false);
-    if (r) toast(String(r.message ?? 'Prime posée.'));
+    if (r) {
+      sound.play('coin');
+      toast(String(r.message ?? 'Prime posée.'));
+    }
   };
 
   const accuse = async () => {
@@ -171,6 +176,7 @@ function TargetSheet({ target, close }: { target: Player; close: CloseFn<void> }
     setBusy(false);
     if (!r) return;
     const correct = r.correct === true;
+    sound.play(correct ? 'unmask' : 'fail');
     await overlay.alert({
       title: correct ? 'Cible démasquée' : 'Échec',
       titleColor: correct ? INK.marker : INK.red,

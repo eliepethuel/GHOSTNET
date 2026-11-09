@@ -85,6 +85,7 @@ Le script crée une partie et affiche son code. Rejoins-la depuis l'app, appuie 
 - **Guide de l'agent** : 9 chapitres illustrés (principe, secrets, communication, outils, carnet, défense, accusation, points, rôle du MJ), accessibles depuis l'accueil, l'ordre de mission et l'onglet MOI.
 - **Notes du QG** : une aide courte en haut de chaque onglet, à la première visite.
 - **Lien d'invitation** : le MJ le partage, ses amis arrivent sur le formulaire avec le code déjà rempli.
+- **Son** : ambiance musicale générée en direct et un effet pour chaque action (frappe, envoi, réception, tampons, outils, primes, alertes, révélation finale). Tout est synthétisé dans le navigateur, sans fichier audio. Choix « avec ou sans le son » au premier lancement, bouton pour couper dans la barre du jeu, réglages (musique, effets, volume) dans MOI.
 
 ## 5. Déployer pour jouer entre amis
 

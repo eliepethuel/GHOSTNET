@@ -6,6 +6,7 @@ import { Api } from '../lib/api';
 import { maskGrid } from '../lib/mask';
 import type { Recap, RecapPlayer } from '../lib/models';
 import { AdminService, useGame } from '../lib/service';
+import { sound } from '../lib/sound';
 import { store } from '../lib/storage';
 import { INK } from '../lib/theme';
 import { ScrambleText } from '../ui/ScrambleText';
@@ -35,6 +36,7 @@ export function RevealScreen() {
       .then((r) => {
         if (!alive) return;
         setRecap(r);
+        sound.play('reveal');
         store.set(`revealed:${r.game.id}`, '1');
       })
       .catch((e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)));
@@ -51,6 +53,12 @@ export function RevealScreen() {
     const id = setTimeout(() => setShown((n) => n + 1), shown === 0 ? 900 : STEP_MS);
     return () => clearTimeout(id);
   }, [recap, shown, order.length]);
+
+  // Toutes les cartes sont tombées : petite fanfare.
+  const allShown = recap !== null && shown >= order.length;
+  useEffect(() => {
+    if (allShown) sound.play('unmask');
+  }, [allShown]);
 
   if (!asMj && !s.loggedIn) return <Navigate to="/welcome" replace />;
 

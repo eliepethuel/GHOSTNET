@@ -12,6 +12,7 @@ import { Intro } from './screens/Intro';
 import { JoinScreen } from './screens/Join';
 import { RevealScreen } from './screens/Reveal';
 import { WelcomeScreen } from './screens/Welcome';
+import { SoundBridge } from './ui/SoundBridge';
 import { OverlayProvider } from './ui/overlay';
 import { ToastProvider } from './ui/toast';
 
@@ -94,6 +95,7 @@ export default function App() {
       <ToastProvider>
         <OverlayProvider>
           <div className="app">
+            <SoundBridge />
             <Shell />
           </div>
         </OverlayProvider>

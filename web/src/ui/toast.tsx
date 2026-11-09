@@ -1,6 +1,7 @@
 import { type ReactNode, createContext, useCallback, useContext, useState } from 'react';
 
 import { ApiError } from '../lib/api';
+import { sound } from '../lib/sound';
 
 interface ToastOptions {
   error?: boolean;
@@ -58,6 +59,7 @@ export function useGuard() {
       try {
         return await action();
       } catch (e) {
+        sound.play('denied');
         if (e instanceof ApiError) toast(e.message, { error: true });
         else toast(`Erreur : ${e instanceof Error ? e.message : String(e)}`, { error: true });
         return undefined;

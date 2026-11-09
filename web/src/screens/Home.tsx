@@ -8,6 +8,7 @@ import { game, useGame } from '../lib/service';
 import { store } from '../lib/storage';
 import { INK } from '../lib/theme';
 import { BriefingBanner } from '../ui/Briefing';
+import { SoundToggle } from '../ui/SoundToggle';
 import { StatusStrip } from '../ui/StatusStrip';
 import { Tip } from '../ui/Tip';
 import { AppBar, Badge, Polaroid } from '../ui/common';
@@ -96,6 +97,7 @@ export function HomeScreen() {
         eyebrow={me?.exposed ? 'Agent grillé' : 'Agent infiltré'}
         title={me?.alias ?? 'GHOSTNET'}
         lead={me && <Polaroid seed={me.fingerprint} size={30} exposed={me.exposed} />}
+        actions={<SoundToggle />}
       />
       <StatusStrip />
       <BriefingBanner />

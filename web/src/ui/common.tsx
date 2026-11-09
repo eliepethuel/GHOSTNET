@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { stableUnit } from '../lib/format';
 import { drawMask } from '../lib/mask';
+import { sound } from '../lib/sound';
 import { INK } from '../lib/theme';
 
 /** Fiche cartonnée, avec un onglet de chemise optionnel. */
@@ -57,6 +58,10 @@ export function Polaroid(props: { seed: string; size?: number; exposed?: boolean
 
 export function Stamp(props: { children: ReactNode; rot?: number; variant?: 'red' | 'marker' | 'paper'; slam?: boolean; style?: CSSProperties }) {
   const { children, rot = -6, variant = 'red', slam = false, style } = props;
+  // Le tampon qui s'abat fait « boum ».
+  useEffect(() => {
+    if (slam) sound.play('stamp');
+  }, [slam]);
   return (
     <span
       className={`stamp ${variant === 'red' ? '' : variant} ${slam ? 'slam' : ''}`}

@@ -1,5 +1,7 @@
 import { type CSSProperties, useEffect, useState } from 'react';
 
+import { sound as audio } from '../lib/sound';
+
 const GLYPHS = '█▓▒░#%&@$*+=/<>';
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
@@ -10,8 +12,16 @@ const noise = (text: string, from: number) => {
 };
 
 /** Texte qui se « déchiffre » sous les yeux : du bruit, puis les lettres une à une. */
-export function ScrambleText(props: { text: string; className?: string; style?: CSSProperties; duration?: number; delay?: number }) {
-  const { text, className, style, duration = 700, delay = 0 } = props;
+export function ScrambleText(props: {
+  text: string;
+  className?: string;
+  style?: CSSProperties;
+  duration?: number;
+  delay?: number;
+  /** Joue le son de déchiffrement au début de l'animation. */
+  sound?: boolean;
+}) {
+  const { text, className, style, duration = 700, delay = 0, sound = false } = props;
   const [shown, setShown] = useState(() => (reduceMotion() ? text : '█'.repeat(text.length)));
 
   useEffect(() => {
@@ -21,6 +31,7 @@ export function ScrambleText(props: { text: string; className?: string; style?: 
     }
     let raf = 0;
     const start = performance.now() + delay;
+    const blip = sound ? setTimeout(() => audio.play('decrypt'), delay) : undefined;
     const tick = (t: number) => {
       if (t < start) {
         setShown('█'.repeat(text.length));
@@ -40,8 +51,9 @@ export function ScrambleText(props: { text: string; className?: string; style?: 
     return () => {
       cancelAnimationFrame(raf);
       clearTimeout(fallback);
+      clearTimeout(blip);
     };
-  }, [text, duration, delay]);
+  }, [text, duration, delay, sound]);
 
   return (
     <span className={className} style={style} aria-label={text}>

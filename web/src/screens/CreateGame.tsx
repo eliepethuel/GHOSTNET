@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { AdminService } from '../lib/service';
+import { sound } from '../lib/sound';
 import { ServerConfig } from '../lib/storage';
 import { AppBar, Spinner } from '../ui/common';
 import { useOverlay } from '../ui/overlay';
@@ -30,7 +31,10 @@ export function CreateGameScreen() {
     setBusy(true);
     const r = await guard(() => AdminService.create(ServerConfig.load(), name.trim(), days));
     setBusy(false);
-    if (r) navigate('/admin', { replace: true });
+    if (r) {
+      sound.play('access');
+      navigate('/admin', { replace: true });
+    }
   };
 
   return (

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { ServerConfig } from '../lib/storage';
 import { ScrambleText } from '../ui/ScrambleText';
+import { SoundToggle } from '../ui/SoundToggle';
 import { Fiche, Stamp } from '../ui/common';
 import { useToast } from '../ui/toast';
 
@@ -81,6 +82,7 @@ export function WelcomeScreen() {
             <button className="btn btn-text" onClick={() => navigate('/import')}>
               Importer mon identité
             </button>
+            <SoundToggle labeled />
           </div>
           <Fiche tab="Note de service" style={{ marginTop: 10 }}>
             <div className="memo small tall pre">
