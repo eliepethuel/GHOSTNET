@@ -273,3 +273,108 @@ def test_websocket_push(env):
         start(http, admin)
         r = awa.post("/tools/PING", json={"target_id": koffi.id}).json()
         assert "EN LIGNE" in r["message"]
+
+
+def dm(a, b) -> str:
+    x, y = sorted([a.id, b.id])
+    return f"dm:{x}:{y}"
+
+
+def test_bounties_claimed_and_refunded(env):
+    http, g, admin, (awa, koffi, mariam, yao), now = env
+    assert awa.post("/bounties", json={"target_id": koffi.id, "amount": 20}).status_code == 409  # pas en lobby
+    start(http, admin)
+    assert awa.post("/bounties", json={"target_id": koffi.id, "amount": 5}).status_code == 422  # sous le minimum
+    assert awa.post("/bounties", json={"target_id": awa.id, "amount": 20}).status_code == 400
+    assert awa.post("/bounties", json={"target_id": koffi.id, "amount": 500}).status_code == 402
+    assert awa.post("/bounties", json={"target_id": koffi.id, "amount": 30}).json()["total"] == 30
+    assert mariam.post("/bounties", json={"target_id": koffi.id, "amount": 20}).json()["total"] == 50
+    st = yao.state()
+    assert next(p for p in st["players"] if p["id"] == koffi.id)["bounty"] == 50
+    assert st["me"]["credits"] == 60 and awa.state()["me"]["credits"] == 30
+    assert any(e["kind"] == "bounty" for e in yao.get("/events").json()["events"])
+    r = yao.post("/accuse", json={"target_id": koffi.id, "real_name": "Koffi"}).json()
+    assert r["correct"] and r["bounty"] == 50 and "Prime de 50" in r["message"]
+    st = yao.state()
+    assert st["me"]["credits"] == 60 + 100 + 50
+    assert next(p for p in st["players"] if p["id"] == koffi.id)["bounty"] == 0
+    assert awa.post("/bounties", json={"target_id": koffi.id, "amount": 10}).status_code == 409  # déjà grillé
+    # prime non réclamée : remboursée à la fin
+    awa.post("/bounties", json={"target_id": mariam.id, "amount": 10})
+    assert awa.state()["me"]["credits"] == 20
+    http.post("/admin/end", headers=admin)
+    assert awa.state()["me"]["credits"] == 30
+
+
+def test_recap_after_end(env):
+    http, g, admin, (awa, koffi, mariam, yao), now = env
+    start(http, admin)
+    players = awa.state()["players"]
+    awa.send("public", {"type": "text", "text": "salut"}, players)
+    awa.send(dm(awa, koffi), {"type": "text", "text": "alliance ?"}, [p for p in players if p["id"] in (awa.id, koffi.id)])
+    koffi.send(dm(awa, koffi), {"type": "text", "text": "ok"}, [p for p in players if p["id"] in (awa.id, koffi.id)])
+    mariam.post("/tools/SCAN", json={"target_id": yao.id})
+    mariam.post("/tools/TRACE", json={"target_id": yao.id})
+    assert awa.get("/recap").status_code == 409
+    assert mariam.post("/accuse", json={"target_id": yao.id, "real_name": "Yao"}).json()["correct"]
+    http.post("/admin/end", headers=admin)
+    rc = awa.get("/recap").json()
+    assert http.get("/admin/recap", headers=admin).json()["players"] == rc["players"]
+    by_id = {p["id"]: p for p in rc["players"]}
+    assert all(p["real_name"] for p in rc["players"])
+    assert by_id[mariam.id]["unmasked"] == 1 and by_id[mariam.id]["accuse_ok"] == 1
+    assert by_id[yao.id]["attacks"] == 2 and by_id[yao.id]["exposed_by"] == mariam.alias
+    assert by_id[awa.id]["messages"] == 2
+    assert rc["links"] == [{"a": min(awa.id, koffi.id), "b": max(awa.id, koffi.id), "count": 2}]
+    assert rc["totals"] == {"public_messages": 1, "dm_messages": 2, "attacks": 2, "unmasked": 1}
+    awards = {a["key"]: a["player_id"] for a in rc["awards"]}
+    assert awards["winner"] == rc["players"][0]["id"] == mariam.id
+    assert awards["unmasked"] == mariam.id and awards["attacks"] == yao.id
+    assert awards["messages"] == awa.id
+    assert awards["ghost"] == koffi.id  # Mariam a déjà deux titres
+
+
+class _Resp:
+    def __init__(self, status):
+        self.status_code = status
+
+
+def test_push_notifications(env, monkeypatch):
+    http, g, admin, (awa, koffi, *_), now = env
+    sent = []
+
+    def fake_webpush(subscription_info, data, **kw):
+        if subscription_info["endpoint"].endswith("/gone"):
+            raise main.WebPushException("gone", response=_Resp(410))
+        sent.append((subscription_info["endpoint"], json.loads(data), kw["vapid_claims"]["sub"]))
+
+    monkeypatch.setattr(main, "webpush", fake_webpush)
+    monkeypatch.setattr(main, "_dispatch", lambda sub, payload: main._send_push(sub, payload))
+    key = http.get("/push/key").json()["public_key"]
+    assert len(key) == 87 and "=" not in key  # point P-256 non compressé, base64url
+    assert main.vapid_file().exists()
+    sub = {"endpoint": "https://push.example/koffi", "keys": {"p256dh": "B" * 87, "auth": "A" * 22}}
+    assert koffi.post("/push/subscribe", json=sub).json()["ok"]
+
+    players = awa.state()["players"]
+    awa.send(dm(awa, koffi), {"type": "text", "text": "secret"}, [p for p in players if p["id"] in (awa.id, koffi.id)])
+    assert sent[-1][1] == {"title": "Nouveau message privé", "body": "Un alias t'a écrit. Ouvre GHOSTNET pour le lire.",
+                           "tag": "dm"}
+    assert "secret" not in json.dumps(sent)  # jamais de contenu en clair
+    start(http, admin)
+    assert sent[-1][1]["tag"] == "start"
+    awa.post("/tools/SCAN", json={"target_id": koffi.id})
+    assert sent[-1][1]["tag"] == "alert" and "scanné" in sent[-1][1]["body"]
+    awa.post("/bounties", json={"target_id": koffi.id, "amount": 10})
+    assert sent[-1][1]["tag"] == "bounty"
+    assert all(s[0] == "https://push.example/koffi" for s in sent)
+
+    # abonnement expiré : supprimé à la première erreur 410
+    gone = {"endpoint": "https://push.example/gone", "keys": sub["keys"]}
+    koffi.post("/push/subscribe", json=gone)
+    http.post("/admin/mission", headers=admin, json={"text": "Photo"})
+    assert main.q1("SELECT 1 FROM push_subs WHERE endpoint=?", (gone["endpoint"],)) is None
+    assert koffi.post("/push/unsubscribe", json={"endpoint": sub["endpoint"]}).json()["ok"]
+    n = len(sent)
+    http.post("/admin/mission", headers=admin, json={"text": "Encore"})
+    assert len(sent) == n

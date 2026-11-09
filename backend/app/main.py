@@ -5,8 +5,10 @@ des messages chiffrés de bout en bout qu'il ne peut pas lire.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
+import logging
 import os
 import random
 import secrets
@@ -14,9 +16,21 @@ import sqlite3
 import threading
 import time
 import uuid
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Optional
+
+try:  # notifications push : optionnelles (pip install pywebpush)
+    from cryptography.hazmat.primitives import serialization as _ser
+    from cryptography.hazmat.primitives.asymmetric import ec as _ec
+    from pywebpush import WebPushException, webpush
+except ImportError:  # pragma: no cover - dépend de l'installation
+    webpush = None
+
+    class WebPushException(Exception):  # type: ignore[no-redef]
+        response = None
 
 from fastapi import (Depends, FastAPI, File, Header, HTTPException, Query,
                      UploadFile, WebSocket, WebSocketDisconnect)
@@ -63,6 +77,9 @@ POINTS = {
 }
 UNMASK_CREDITS = 100
 WRONG_ACCUSE_CREDITS = 50
+BOUNTY_MIN = 10
+VAPID_SUB = os.environ.get("GHOSTNET_VAPID_SUB", "mailto:ghostnet@example.com")
+log = logging.getLogger("ghostnet")
 
 ALIAS_A = ["NULL", "GHOST", "ZERO", "VOID", "NEON", "CIPHER", "ROOT", "SHADOW",
            "PHANTOM", "GLITCH", "SPECTRE", "VIPER", "ECHO", "STATIC", "HEX", "RAVEN"]
@@ -118,9 +135,30 @@ CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT, player_id TEXT,
   kind TEXT, text TEXT, created_at REAL
 );
+CREATE TABLE IF NOT EXISTS bounties (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, game_id TEXT, target_id TEXT, sponsor_id TEXT,
+  amount INTEGER, created_at REAL, claimed_by TEXT, settled_at REAL
+);
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint TEXT PRIMARY KEY, player_id TEXT, p256dh TEXT, auth TEXT, created_at REAL
+);
 CREATE INDEX IF NOT EXISTS idx_msg ON messages(game_id, channel, id);
 CREATE INDEX IF NOT EXISTS idx_ev ON events(game_id, id);
+CREATE INDEX IF NOT EXISTS idx_bounty ON bounties(game_id, target_id);
 """
+
+# Colonnes ajoutées après la première version : ajoutées aux bases existantes au démarrage.
+MIGRATIONS = {
+    "players": {"accuse_ok": "INTEGER DEFAULT 0", "accuse_wrong": "INTEGER DEFAULT 0"},
+}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, columns in MIGRATIONS.items():
+        existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for name, decl in columns.items():
+            if name not in existing:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {decl}")
 
 
 def db() -> sqlite3.Connection:
@@ -129,6 +167,7 @@ def db() -> sqlite3.Connection:
         _conn = sqlite3.connect(DB_PATH, check_same_thread=False, isolation_level=None)
         _conn.row_factory = sqlite3.Row
         _conn.executescript(SCHEMA)
+        _migrate(_conn)
     return _conn
 
 
@@ -150,13 +189,90 @@ def ex(sql: str, args: tuple = ()) -> int:
 
 def reset_db(path: str, files_dir: str) -> None:
     """Utilisé par les tests."""
-    global _conn, DB_PATH, FILES_DIR
+    global _conn, DB_PATH, FILES_DIR, _vapid_public
     with _lock:
         if _conn is not None:
             _conn.close()
         _conn = None
         DB_PATH = path
         FILES_DIR = Path(files_dir)
+        _vapid_public = None
+
+
+# ------------------------------------------------------------ notifications ---
+# Web Push : le serveur n'envoie que des textes génériques (le contenu des messages
+# reste chiffré et illisible pour lui). Désactivé si pywebpush n'est pas installé.
+_vapid_lock = threading.Lock()
+_vapid_public: Optional[str] = None
+_push_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="push")
+
+PUSH_PUBLIC = {
+    "start": ("Le réseau est ouvert", "La partie commence. Bonne chasse."),
+    "end": ("Fin de partie", "Tous les alias tombent. Viens voir la révélation finale."),
+    "mission": ("Nouvelle mission", "Le Maître du Jeu a publié une mission."),
+    "unmask": ("Un alias est tombé", "Quelqu'un vient d'être démasqué."),
+}
+
+
+def vapid_file() -> Path:
+    env = os.environ.get("GHOSTNET_VAPID")
+    return Path(env) if env else Path(DB_PATH).resolve().with_name("vapid_private.pem")
+
+
+def vapid_public_key() -> Optional[str]:
+    """Clé publique VAPID (base64url), créée au premier appel puis réutilisée."""
+    global _vapid_public
+    if webpush is None:
+        return None
+    with _vapid_lock:
+        if _vapid_public:
+            return _vapid_public
+        path = vapid_file()
+        if path.exists():
+            key = _ser.load_pem_private_key(path.read_bytes(), password=None)
+        else:
+            key = _ec.generate_private_key(_ec.SECP256R1())
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(key.private_bytes(_ser.Encoding.PEM, _ser.PrivateFormat.PKCS8, _ser.NoEncryption()))
+        raw = key.public_key().public_bytes(_ser.Encoding.X962, _ser.PublicFormat.UncompressedPoint)
+        _vapid_public = base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+        return _vapid_public
+
+
+def _send_push(sub: dict, payload: dict) -> None:
+    try:
+        webpush(
+            subscription_info={"endpoint": sub["endpoint"], "keys": {"p256dh": sub["p256dh"], "auth": sub["auth"]}},
+            data=json.dumps(payload, ensure_ascii=False),
+            vapid_private_key=str(vapid_file()),
+            vapid_claims={"sub": VAPID_SUB},
+            ttl=12 * 3600,
+        )
+    except WebPushException as e:
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        if status in (404, 410):  # abonnement expiré ou révoqué
+            ex("DELETE FROM push_subs WHERE endpoint=?", (sub["endpoint"],))
+        else:
+            log.warning("push refusé (%s) : %s", status, e)
+    except Exception as e:  # le jeu ne doit jamais tomber à cause d'une notification
+        log.warning("push impossible : %s", e)
+
+
+def _dispatch(sub: dict, payload: dict) -> None:
+    _push_executor.submit(_send_push, sub, payload)
+
+
+def push_to_players(player_ids: list[str], title: str, body: str, tag: str) -> None:
+    if webpush is None or not player_ids or vapid_public_key() is None:
+        return
+    marks = ",".join("?" * len(player_ids))
+    payload = {"title": title, "body": body, "tag": tag}
+    for s in q(f"SELECT * FROM push_subs WHERE player_id IN ({marks})", tuple(player_ids)):
+        _dispatch(dict(s), payload)
+
+
+def game_player_ids(game_id: str) -> list[str]:
+    return [r["id"] for r in q("SELECT id FROM players WHERE game_id=? AND kicked=0", (game_id,))]
 
 
 # ------------------------------------------------------------- websockets ---
@@ -225,8 +341,37 @@ async def emit_event(game_id: str, text: str, kind: str = "info", player_id: Opt
     ev = add_event(game_id, text, kind, player_id)
     if player_id:
         await hub.to_player(player_id, {"type": "alert", "event": ev})
+        push_to_players([player_id], "Alerte GHOSTNET", text, "alert")
     else:
         await hub.to_game(game_id, {"type": "event", "event": ev})
+        if kind in PUSH_PUBLIC:
+            title, body = PUSH_PUBLIC[kind]
+            push_to_players(game_player_ids(game_id), title, body, kind)
+
+
+def bounty_totals(game_id: str) -> dict[str, int]:
+    rows = q("SELECT target_id, SUM(amount) AS total FROM bounties WHERE game_id=? AND settled_at IS NULL "
+             "GROUP BY target_id", (game_id,))
+    return {r["target_id"]: int(r["total"]) for r in rows}
+
+
+def claim_bounties(target_id: str, hunter_id: str) -> int:
+    """Le chasseur empoche toutes les primes ouvertes sur la cible."""
+    row = q1("SELECT COALESCE(SUM(amount), 0) AS total FROM bounties WHERE target_id=? AND settled_at IS NULL",
+             (target_id,))
+    total = int(row["total"])
+    if total:
+        ex("UPDATE bounties SET claimed_by=?, settled_at=? WHERE target_id=? AND settled_at IS NULL",
+           (hunter_id, clock(), target_id))
+        ex("UPDATE players SET credits=credits+? WHERE id=?", (total, hunter_id))
+    return total
+
+
+def refund_bounties(where: str, args: tuple) -> None:
+    """Rend les primes non réclamées à ceux qui les ont posées."""
+    for b in q(f"SELECT * FROM bounties WHERE settled_at IS NULL AND {where}", args):
+        ex("UPDATE players SET credits=credits+? WHERE id=?", (b["amount"], b["sponsor_id"]))
+        ex("UPDATE bounties SET settled_at=? WHERE id=?", (clock(), b["id"]))
 
 
 def active_effect(player_id: str, kind: str) -> Optional[sqlite3.Row]:
@@ -257,6 +402,7 @@ async def end_game(game_id: str, reason: str) -> None:
     ex("UPDATE games SET status='ended', ends_at=? WHERE id=?", (min(clock(), game["ends_at"] or clock()), game_id))
     ex("UPDATE players SET score=score+? WHERE game_id=? AND exposed=0 AND kicked=0",
        (POINTS["survive_end"], game_id))
+    refund_bounties("game_id=?", (game_id,))
     top = q1("SELECT alias, real_name, score FROM players WHERE game_id=? AND kicked=0 "
              "ORDER BY score DESC LIMIT 1", (game_id,))
     text = f"FIN DE PARTIE. {reason} Révélation finale : tous les alias tombent."
@@ -367,10 +513,29 @@ class Kick(BaseModel):
     player_id: str
 
 
+class PlaceBounty(BaseModel):
+    target_id: str
+    amount: int = Field(ge=BOUNTY_MIN, le=1000)
+
+
+class PushKeys(BaseModel):
+    p256dh: str = Field(min_length=20, max_length=200)
+    auth: str = Field(min_length=8, max_length=100)
+
+
+class PushSubscription(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=1000)
+    keys: PushKeys
+
+
+class PushEndpoint(BaseModel):
+    endpoint: str = Field(min_length=10, max_length=1000)
+
+
 @app.get("/")
 def root() -> dict:
     return {"name": "GHOSTNET", "status": "online", "fragments": FRAGMENTS,
-            "tools": TOOLS}
+            "tools": TOOLS, "bounty_min": BOUNTY_MIN, "push": webpush is not None}
 
 
 @app.post("/games")
@@ -418,12 +583,13 @@ async def join_game(code: str, body: JoinGame) -> dict:
             "game_name": game["name"]}
 
 
-def public_player(p: sqlite3.Row, game: sqlite3.Row) -> dict:
+def public_player(p: sqlite3.Row, game: sqlite3.Row, bounties: Optional[dict[str, int]] = None) -> dict:
     reveal = bool(p["exposed"]) or game["status"] == "ended"
     return {
         "id": p["id"], "alias": p["alias"], "public_key": p["public_key"],
         "fingerprint": fingerprint(p["public_key"]), "exposed": bool(p["exposed"]),
         "real_name": p["real_name"] if reveal else None,
+        "bounty": (bounties or {}).get(p["id"], 0),
     }
 
 
@@ -434,6 +600,7 @@ def state(ctx: Ctx = Depends(player_ctx)) -> dict:
     suspects = sorted((r["real_name"] for r in players), key=str.lower)
     effects = q("SELECT kind, expires_at, data FROM effects WHERE player_id=? AND used=0 AND expires_at>?",
                 (p["id"], clock()))
+    totals = bounty_totals(g["id"])
     return {
         "game": {"id": g["id"], "name": g["name"], "code": g["code"], "status": g["status"],
                  "days": g["days"], "started_at": g["started_at"], "ends_at": g["ends_at"]},
@@ -445,10 +612,11 @@ def state(ctx: Ctx = Depends(player_ctx)) -> dict:
             "effects": [{"kind": e["kind"], "expires_at": e["expires_at"]} for e in effects],
             "fingerprint": fingerprint(p["public_key"]),
         },
-        "players": [public_player(r, g) for r in players],
+        "players": [public_player(r, g, totals) for r in players],
         "suspects": suspects,
         "fragment_labels": FRAGMENTS,
         "tools": TOOLS,
+        "bounty_min": BOUNTY_MIN,
         "server_time": clock(),
     }
 
@@ -492,6 +660,9 @@ async def send_message(body: SendMessage, ctx: Ctx = Depends(player_ctx)) -> dic
     for member in members:
         if member in keys:
             await hub.to_player(member, {"type": "message", "message": {**base, "key": keys[member]}})
+    if channel.startswith("dm:"):
+        push_to_players([m for m in members if m != ctx.pid], "Nouveau message privé",
+                        "Un alias t'a écrit. Ouvre GHOSTNET pour le lire.", "dm")
     return {"id": mid, "channel": channel, "created_at": ts}
 
 
@@ -633,8 +804,9 @@ async def use_tool(tool: str, body: ToolUse, ctx: Ctx = Depends(player_ctx)) -> 
                                           (target["id"], since))]
     intel = save_intel(ctx.pid, target["id"], "trace", {"slots": slots, "slot_seconds": SLOT})
     await emit_event(ctx.gid, "Quelqu'un a tracé ton activité.", "alert", target["id"])
+    n = len(slots)
     return {"tool": tool, "result": "ok", "intel": intel,
-            "message": f"{len(slots)} créneaux d'activité relevés sur 48 h."}
+            "message": f"{n} créneau{'x' if n > 1 else ''} d'activité relevé{'s' if n > 1 else ''} sur 48 h."}
 
 
 @app.get("/intel")
@@ -665,23 +837,26 @@ async def accuse(body: Accuse, ctx: Ctx = Depends(player_ctx)) -> dict:
     if guess == target["real_name"].lower():
         ex("UPDATE players SET exposed=1, exposed_by=?, score=score+? WHERE id=?",
            (ctx.pid, POINTS["exposed"], target["id"]))
-        ex("UPDATE players SET score=score+?, credits=credits+? WHERE id=?",
+        ex("UPDATE players SET score=score+?, credits=credits+?, accuse_ok=accuse_ok+1 WHERE id=?",
            (POINTS["unmask"], UNMASK_CREDITS, ctx.pid))
+        prize = claim_bounties(target["id"], ctx.pid)
+        prize_text = f" Prime de {prize} ₵ empochée." if prize else ""
         await emit_event(ctx.gid, f"DÉMASQUÉ ! {target['alias']} était {target['real_name']}. "
-                                  f"Grillé par {me['alias']}.", "unmask")
+                                  f"Grillé par {me['alias']}.{prize_text}", "unmask")
         await hub.to_game(ctx.gid, {"type": "roster"})
         left = q1("SELECT COUNT(*) AS n FROM players WHERE game_id=? AND exposed=0 AND kicked=0",
                   (ctx.gid,))["n"]
         if left <= 1:
             await end_game(ctx.gid, "Il ne reste qu'un seul alias intact.")
-        return {"correct": True, "message": f"Bien joué : {target['alias']} est {target['real_name']}. "
-                                            f"+{POINTS['unmask']} points, +{UNMASK_CREDITS} ₵."}
+        return {"correct": True, "bounty": prize,
+                "message": f"Bien joué : {target['alias']} est {target['real_name']}. "
+                           f"+{POINTS['unmask']} points, +{UNMASK_CREDITS} ₵.{prize_text}"}
 
     # fausse accusation : pénalité + fuite d'un fragment
     leaked = json.loads(me["leaked"])
     frags = json.loads(me["fragments"])
     candidates = [k for k in FRAGMENTS if k not in leaked]
-    ex("UPDATE players SET score=score+?, credits=MAX(0, credits-?) WHERE id=?",
+    ex("UPDATE players SET score=score+?, credits=MAX(0, credits-?), accuse_wrong=accuse_wrong+1 WHERE id=?",
        (POINTS["wrong_accuse"], WRONG_ACCUSE_CREDITS, ctx.pid))
     leak_text = ""
     if candidates:
@@ -698,7 +873,133 @@ async def accuse(body: Accuse, ctx: Ctx = Depends(player_ctx)) -> dict:
 @app.get("/leaderboard")
 def leaderboard(ctx: Ctx = Depends(player_ctx)) -> dict:
     rows = q("SELECT * FROM players WHERE game_id=? AND kicked=0 ORDER BY score DESC, alias", (ctx.gid,))
-    return {"leaderboard": [{**public_player(r, ctx.game), "score": r["score"]} for r in rows]}
+    totals = bounty_totals(ctx.gid)
+    return {"leaderboard": [{**public_player(r, ctx.game, totals), "score": r["score"]} for r in rows]}
+
+
+# ------------------------------------------------------------------ primes ---
+@app.post("/bounties")
+async def place_bounty(body: PlaceBounty, ctx: Ctx = Depends(player_ctx)) -> dict:
+    require_running(ctx)
+    target = q1("SELECT * FROM players WHERE id=? AND game_id=? AND kicked=0", (body.target_id, ctx.gid))
+    if not target:
+        raise HTTPException(404, "Cible inconnue")
+    if target["id"] == ctx.pid:
+        raise HTTPException(400, "Impossible de mettre une prime sur ta propre tête")
+    if target["exposed"]:
+        raise HTTPException(409, "Cet alias est déjà grillé")
+    if ctx.player["credits"] < body.amount:
+        raise HTTPException(402, f"Crédits insuffisants ({body.amount} ₵ requis)")
+    ex("UPDATE players SET credits=credits-? WHERE id=?", (body.amount, ctx.pid))
+    ex("INSERT INTO bounties(game_id, target_id, sponsor_id, amount, created_at) VALUES (?,?,?,?,?)",
+       (ctx.gid, target["id"], ctx.pid, body.amount, clock()))
+    total = bounty_totals(ctx.gid).get(target["id"], 0)
+    await emit_event(ctx.gid, f"PRIME : {body.amount} ₵ de plus sur la tête de {target['alias']}. "
+                              f"Total : {total} ₵.", "bounty")
+    await hub.to_game(ctx.gid, {"type": "roster"})
+    push_to_players([target["id"]], "Prime sur ta tête", f"Quelqu'un offre {total} ₵ pour ton identité.", "bounty")
+    return {"total": total, "message": f"Prime posée. {total} ₵ pour qui démasquera {target['alias']}."}
+
+
+# -------------------------------------------------------- notifications push ---
+@app.get("/push/key")
+def push_key() -> dict:
+    key = vapid_public_key()
+    if not key:
+        raise HTTPException(503, "Notifications indisponibles sur ce serveur (pywebpush absent)")
+    return {"public_key": key}
+
+
+@app.post("/push/subscribe")
+def push_subscribe(body: PushSubscription, ctx: Ctx = Depends(player_ctx)) -> dict:
+    if webpush is None:
+        raise HTTPException(503, "Notifications indisponibles sur ce serveur (pywebpush absent)")
+    ex("INSERT OR REPLACE INTO push_subs(endpoint, player_id, p256dh, auth, created_at) VALUES (?,?,?,?,?)",
+       (body.endpoint, ctx.pid, body.keys.p256dh, body.keys.auth, clock()))
+    return {"ok": True}
+
+
+@app.post("/push/unsubscribe")
+def push_unsubscribe(body: PushEndpoint, ctx: Ctx = Depends(player_ctx)) -> dict:
+    ex("DELETE FROM push_subs WHERE endpoint=? AND player_id=?", (body.endpoint, ctx.pid))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------- révélation finale ---
+def build_recap(game: sqlite3.Row) -> dict:
+    gid = game["id"]
+    players = q("SELECT * FROM players WHERE game_id=? AND kicked=0 ORDER BY score DESC, alias", (gid,))
+    ids = {p["id"] for p in players}
+    alias = {p["id"]: p["alias"] for p in players}
+
+    public_n: Counter = Counter()
+    dm_n: Counter = Counter()
+    links: Counter = Counter()
+    for m in q("SELECT sender_id, channel, COUNT(*) AS n FROM messages WHERE game_id=? "
+               "GROUP BY sender_id, channel", (gid,)):
+        if m["channel"] == "public":
+            public_n[m["sender_id"]] += m["n"]
+        else:
+            dm_n[m["sender_id"]] += m["n"]
+            a, b = m["channel"][3:].split(":")
+            if a in ids and b in ids:
+                links[(a, b)] += m["n"]
+    attacks: Counter = Counter(
+        r["target_id"] for r in q(
+            "SELECT i.target_id FROM intel i JOIN players p ON p.id=i.owner_id "
+            "WHERE p.game_id=? AND i.kind IN ('fragment','trace','ping','blocked')", (gid,)))
+    unmasked: Counter = Counter(p["exposed_by"] for p in players if p["exposed_by"])
+    earned: Counter = Counter()
+    for b in q("SELECT claimed_by, amount FROM bounties WHERE game_id=? AND claimed_by IS NOT NULL", (gid,)):
+        earned[b["claimed_by"]] += b["amount"]
+
+    rows = [{
+        "id": p["id"], "alias": p["alias"], "real_name": p["real_name"], "fingerprint": fingerprint(p["public_key"]),
+        "score": p["score"], "exposed": bool(p["exposed"]),
+        "exposed_by": alias.get(p["exposed_by"]) if p["exposed_by"] else None,
+        "unmasked": unmasked[p["id"]], "attacks": attacks[p["id"]],
+        "messages": public_n[p["id"]] + dm_n[p["id"]],
+        "accuse_ok": p["accuse_ok"] or 0, "accuse_wrong": p["accuse_wrong"] or 0,
+        "bounty_earned": earned[p["id"]],
+    } for p in players]
+
+    def best(key: str, title: str, detail: str) -> Optional[dict]:
+        top = max(rows, key=lambda r: (r[key], r["score"]), default=None)
+        if not top or not top[key]:
+            return None
+        return {"key": key, "title": title, "player_id": top["id"], "detail": detail.format(n=top[key])}
+
+    awards = [a for a in (
+        {"key": "winner", "title": "Vainqueur", "player_id": rows[0]["id"],
+         "detail": f"{rows[0]['score']} points"} if rows else None,
+        best("unmasked", "Meilleur détective", "{n} alias démasqué(s)"),
+        best("attacks", "Cible préférée", "visé {n} fois"),
+        best("messages", "Langue bien pendue", "{n} messages"),
+        best("bounty_earned", "Chasseur de primes", "{n} ₵ de primes"),
+    ) if a]
+    ghosts = [r for r in rows if not r["exposed"] and r["attacks"] == 0]
+    if ghosts:  # de préférence quelqu'un qui n'a pas encore de titre
+        awarded = {a["player_id"] for a in awards}
+        ghost = next((r for r in ghosts if r["id"] not in awarded), ghosts[0])
+        awards.append({"key": "ghost", "title": "Fantôme", "player_id": ghost["id"],
+                       "detail": "jamais scanné ni tracé"})
+
+    return {
+        "game": {"id": gid, "name": game["name"], "code": game["code"], "days": game["days"],
+                 "started_at": game["started_at"], "ended_at": game["ends_at"]},
+        "players": rows,
+        "awards": awards,
+        "links": [{"a": a, "b": b, "count": n} for (a, b), n in links.most_common()],
+        "totals": {"public_messages": sum(public_n.values()), "dm_messages": sum(dm_n.values()),
+                   "attacks": sum(attacks.values()), "unmasked": sum(unmasked.values())},
+    }
+
+
+@app.get("/recap")
+def recap(ctx: Ctx = Depends(player_ctx)) -> dict:
+    if ctx.game["status"] != "ended":
+        raise HTTPException(409, "La révélation finale arrive à la fin de la partie")
+    return build_recap(ctx.game)
 
 
 @app.get("/events")
@@ -723,6 +1024,13 @@ def admin_overview(game: sqlite3.Row = Depends(admin_ctx)) -> dict:
         "events": [{"id": e["id"], "kind": e["kind"], "text": e["text"], "created_at": e["created_at"]}
                    for e in reversed(evs)],
     }
+
+
+@app.get("/admin/recap")
+def admin_recap(game: sqlite3.Row = Depends(admin_ctx)) -> dict:
+    if game["status"] != "ended":
+        raise HTTPException(409, "La révélation finale arrive à la fin de la partie")
+    return build_recap(game)
 
 
 @app.post("/admin/start")
@@ -773,6 +1081,8 @@ async def admin_kick(body: Kick, game: sqlite3.Row = Depends(admin_ctx)) -> dict
     if not p:
         raise HTTPException(404, "Joueur inconnu")
     ex("UPDATE players SET kicked=1 WHERE id=?", (p["id"],))
+    refund_bounties("target_id=?", (p["id"],))
+    ex("DELETE FROM push_subs WHERE player_id=?", (p["id"],))
     await emit_event(game["id"], f"{p['alias']} a été déconnecté du réseau par le Maître du Jeu.", "kick")
     await hub.to_game(game["id"], {"type": "roster"})
     return {"ok": True}
@@ -785,9 +1095,10 @@ def admin_delete(game: sqlite3.Row = Depends(admin_ctx)) -> dict:
     for fid in [r["id"] for r in q("SELECT id FROM files WHERE game_id=?", (gid,))]:
         (FILES_DIR / fid).unlink(missing_ok=True)
     for pid in pids:
-        for table, col in (("activity", "player_id"), ("effects", "player_id"), ("intel", "owner_id")):
+        for table, col in (("activity", "player_id"), ("effects", "player_id"), ("intel", "owner_id"),
+                           ("push_subs", "player_id")):
             ex(f"DELETE FROM {table} WHERE {col}=?", (pid,))
-    for table in ("messages", "files", "events", "players"):
+    for table in ("messages", "files", "events", "bounties", "players"):
         ex(f"DELETE FROM {table} WHERE game_id=?", (gid,))
     ex("DELETE FROM games WHERE id=?", (gid,))
     return {"deleted": True}
