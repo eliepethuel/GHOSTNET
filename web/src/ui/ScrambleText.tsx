@@ -32,7 +32,15 @@ export function ScrambleText(props: { text: string; className?: string; style?: 
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
+    // requestAnimationFrame est suspendu dans un onglet en arrière-plan : le texte final s'affiche quand même.
+    const fallback = setTimeout(() => {
+      cancelAnimationFrame(raf);
+      setShown(text);
+    }, delay + duration + 150);
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(fallback);
+    };
   }, [text, duration, delay]);
 
   return (

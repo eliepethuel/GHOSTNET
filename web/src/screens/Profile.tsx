@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import { Bell, BellOff, QrCode, Trash, Trophy } from 'lucide-react';
+import { Bell, BellOff, BookOpen, FileText, QrCode, Trash, Trophy } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -10,6 +10,8 @@ import { INK } from '../lib/theme';
 import { MIN_PASSPHRASE, sealSession } from '../lib/transfer';
 import { Fiche, Polaroid, RuleTitle, Spinner, Stamp } from '../ui/common';
 import { type CloseFn, Dialog, Sheet, useOverlay } from '../ui/overlay';
+import { useMissionOrder } from '../ui/Briefing';
+import { Tip } from '../ui/Tip';
 import { useGuard, useToast } from '../ui/toast';
 
 function HoneypotDialog({ labels, close }: { labels: Record<string, string>; close: CloseFn<{ key: string; value: string }> }) {
@@ -211,6 +213,7 @@ export function ProfileTab() {
   const toast = useToast();
   const overlay = useOverlay();
   const navigate = useNavigate();
+  const openOrder = useMissionOrder();
   const [busy, setBusy] = useState(false);
 
   const me = s.me;
@@ -286,6 +289,9 @@ export function ProfileTab() {
 
   return (
     <div className="scroll">
+      <Tip id="moi" title="Ta fiche d'agent" chapter={6}>
+        Tes fragments à protéger, ta défense, et les réglages : notifications et transfert vers ton téléphone.
+      </Tip>
       <div className="col" style={{ padding: '6px 14px 24px' }}>
         <Fiche tab="Fiche agent" border={me.exposed ? INK.red : undefined}>
           <div className="row gap-14" style={{ alignItems: 'flex-start' }}>
@@ -358,6 +364,12 @@ export function ProfileTab() {
           )}
           <button className="btn btn-line btn-block" onClick={() => void leaderboard()}>
             <Trophy size={17} /> Classement
+          </button>
+          <button className="btn btn-line btn-block" onClick={() => void openOrder()}>
+            <FileText size={17} /> Ordre de mission (règles)
+          </button>
+          <button className="btn btn-line btn-block" onClick={() => navigate('/guide')}>
+            <BookOpen size={17} /> Guide de l'agent
           </button>
         </div>
         <Fiche tab="Règles rapides" style={{ marginTop: 14 }}>

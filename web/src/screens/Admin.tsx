@@ -1,4 +1,4 @@
-import { Ban, Coins, Copy, Flag, Play, RefreshCw, Square, Trash } from 'lucide-react';
+import { Ban, Coins, Copy, Flag, Link, Play, RefreshCw, Square, Trash } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -6,6 +6,7 @@ import { Api } from '../lib/api';
 import { countdown, hhmm } from '../lib/format';
 import { type Json, fromEpoch } from '../lib/models';
 import { AdminService } from '../lib/service';
+import { ServerConfig } from '../lib/storage';
 import { INK } from '../lib/theme';
 import { AppBar, Fiche, RuleTitle, Spinner, Stamp, useBack } from '../ui/common';
 import { Sheet, SheetItem, useOverlay } from '../ui/overlay';
@@ -63,6 +64,28 @@ export function AdminScreen() {
       </div>
     );
   }
+
+  /** Lien qui ouvre directement le formulaire d'adhésion avec le code (et le serveur s'il n'est pas celui par défaut). */
+  const inviteLink = () => {
+    const url = new URL(`${location.origin}${location.pathname}`);
+    const query = new URLSearchParams({ code: session.code });
+    if (session.base.replace(/\/+$/, '') !== ServerConfig.fallback()) query.set('server', session.base);
+    return `${url.toString()}#/join?${query.toString()}`;
+  };
+
+  const shareInvite = async () => {
+    const link = inviteLink();
+    const text = `Rejoins ma partie GHOSTNET « ${session.name} » (code ${session.code})`;
+    if (typeof navigator.share === 'function') {
+      try {
+        await navigator.share({ title: 'GHOSTNET', text, url: link });
+        return;
+      } catch (e) {
+        if (e instanceof DOMException && e.name === 'AbortError') return;
+      }
+    }
+    toast((await copyText(link)) ? "Lien d'invitation copié" : 'Copie impossible');
+  };
 
   const post = async (path: string, body?: Json, done?: string) => {
     const r = await guard(() => api.call('POST', path, { body }));
@@ -149,6 +172,11 @@ export function AdminScreen() {
                 </button>
               </div>
               <span className="caps marker-text">{data ? statusText : <Spinner size={14} />}</span>
+              {status === 'lobby' && (
+                <button className="btn btn-line btn-block" onClick={() => void shareInvite()}>
+                  <Link size={16} /> Inviter (lien à partager)
+                </button>
+              )}
             </div>
           </Fiche>
 

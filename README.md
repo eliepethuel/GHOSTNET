@@ -62,7 +62,7 @@ Le script crée une partie et affiche son code. Rejoins-la depuis l'app, appuie 
 
 ## 4. Jouer en salle
 
-1. Le MJ choisit « Créer une partie (MJ) » et partage le code à 6 caractères.
+1. Le MJ choisit « Créer une partie (MJ) » et partage le lien d'invitation (ou le code à 6 caractères).
 2. Chaque joueur rejoint avec le code, son vrai nom et le questionnaire secret.
 3. Le MJ lance la partie depuis son panneau. Plus personne ne peut rejoindre.
 4. Discussions, outils (PING, SCAN, TRACE, FIREWALL, HONEYPOT), primes, analyse STYLO, accusations.
@@ -78,15 +78,42 @@ Le script crée une partie et affiche son code. Rejoins-la depuis l'app, appuie 
 - **Transfert d'identité** : la clé, scellée par une phrase secrète, passe d'un appareil à l'autre par QR code.
 - **Révélation finale** : les alias tombent un par un, titres (meilleur détective, fantôme…), graphe des échanges et carte à partager.
 
-## 5. Mettre en ligne
+### Accueil des joueurs
 
-```bash
-cd backend
-docker build -t ghostnet .
-docker run -d -p 8000:8000 -v ghostnet-data:/data ghostnet
-```
+- **Introduction animée** au lancement : liaison chiffrée, photos d'identité qui changent de visage puis sont grillées, titre qui se déchiffre. Version longue la première fois, courte ensuite ; un toucher la passe.
+- **Ordre de mission** : à l'entrée dans une partie, une notification « Transmission chiffrée » apporte les règles, personnalisées avec l'alias du joueur. Relisible depuis l'onglet MOI.
+- **Guide de l'agent** : 9 chapitres illustrés (principe, secrets, communication, outils, carnet, défense, accusation, points, rôle du MJ), accessibles depuis l'accueil, l'ordre de mission et l'onglet MOI.
+- **Notes du QG** : une aide courte en haut de chaque onglet, à la première visite.
+- **Lien d'invitation** : le MJ le partage, ses amis arrivent sur le formulaire avec le code déjà rempli.
 
-Place-le derrière un HTTPS (Caddy, Nginx + Let's Encrypt, ou une plateforme comme Railway ou Render). L'app passe alors automatiquement en `wss://` pour le temps réel.
+## 5. Déployer pour jouer entre amis
+
+Le jeu a deux morceaux, hébergés séparément :
+
+| Morceau | Où | Pourquoi |
+| --- | --- | --- |
+| App web (`web/`) | **Vercel** | Fichiers statiques : Vercel est parfait pour ça. |
+| Serveur de jeu (`backend/`) | Un hébergeur Docker avec disque persistant (Railway, Render, Fly.io…) | Vercel ne peut pas le faire tourner : il lui faut des WebSockets permanents et une base SQLite qui survit aux redémarrages. |
+
+**1. Le serveur** (à faire en premier)
+
+- Crée un service à partir du dépôt GitHub, dossier racine `backend`, avec le `Dockerfile` (il écoute sur le port fourni par l'hébergeur).
+- Ajoute un volume monté sur `/data` : la base, les fichiers chiffrés et la clé des notifications y vivent. Sans volume, tout est effacé à chaque redémarrage.
+- Variable d'environnement conseillée : `GHOSTNET_VAPID_SUB=mailto:ton-adresse@exemple.com`.
+- Note l'adresse publique en `https://…` que l'hébergeur te donne. Vérifie qu'elle répond : elle doit afficher `{"name":"GHOSTNET","status":"online",…}`.
+
+**2. L'app sur Vercel**
+
+- *Add New → Project*, importe le dépôt `GHOSTNET`.
+- *Root Directory* : `web` (le reste est détecté grâce à `web/vercel.json`).
+- *Environment Variables* : `VITE_GHOSTNET_SERVER` = l'adresse `https://…` du serveur (voir `web/.env.example`).
+- *Deploy*. Chaque `git push` sur `main` redéploie automatiquement.
+
+Avec `VITE_GHOSTNET_SERVER`, tes amis n'ont aucune adresse à saisir. L'app étant en `https://`, le serveur doit l'être aussi (un navigateur refuse d'appeler un serveur `http://` depuis une page `https://`).
+
+**3. Jouer** : ouvre l'app, « Créer une partie (MJ) », puis « Inviter » et envoie le lien sur ton groupe. Lance la partie quand tout le monde est là.
+
+En local, sans hébergeur : `docker build -t ghostnet backend` puis `docker run -d -p 8000:8000 -v ghostnet-data:/data ghostnet`.
 
 ## Réglages (variables d'environnement du serveur)
 

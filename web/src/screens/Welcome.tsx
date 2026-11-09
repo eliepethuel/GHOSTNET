@@ -1,3 +1,4 @@
+import { BookOpen } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
@@ -10,6 +11,9 @@ export function WelcomeScreen() {
   const navigate = useNavigate();
   const toast = useToast();
   const [server, setServer] = useState(() => ServerConfig.load());
+  // Adresse fixée au déploiement : on la cache derrière « Modifier » pour ne pas perdre les nouveaux joueurs.
+  const preset = ServerConfig.preset();
+  const [editServer, setEditServer] = useState(() => !preset || ServerConfig.load() !== preset);
 
   const go = (path: string) => {
     const url = server.trim();
@@ -29,31 +33,46 @@ export function WelcomeScreen() {
             <span className="caps muted">Réseau scolaire · accès restreint</span>
             <Stamp rot={9}>Confidentiel</Stamp>
           </div>
-          <ScrambleText className="masthead" style={{ fontSize: 'clamp(56px, 16vw, 84px)' }} text="GHOSTNET" delay={200} />
+          <ScrambleText className="masthead" style={{ fontSize: 'clamp(54px, 15.5vw, 84px)', whiteSpace: 'nowrap' }} text="GHOSTNET" delay={200} />
           <p className="muted" style={{ margin: 0, lineHeight: 1.6 }}>
             Tout le monde est quelqu'un.
             <br />
             Personne n'est qui il dit.
           </p>
           <div style={{ height: 18 }} />
-          <label className="field">
-            <span className="field-label">Adresse du serveur</span>
-            <input
-              className="input"
-              type="url"
-              inputMode="url"
-              autoComplete="off"
-              spellCheck={false}
-              value={server}
-              onChange={(e) => setServer(e.target.value)}
-            />
-          </label>
+          {editServer ? (
+            <label className="field">
+              <span className="field-label">Adresse du serveur</span>
+              <input
+                className="input"
+                type="url"
+                inputMode="url"
+                autoComplete="off"
+                spellCheck={false}
+                value={server}
+                onChange={(e) => setServer(e.target.value)}
+              />
+            </label>
+          ) : (
+            <div className="row gap-8 small" style={{ justifyContent: 'space-between' }}>
+              <span className="muted ellipsis">
+                Serveur : <span className="ok">● </span>
+                {server.replace(/^https?:\/\//, '')}
+              </span>
+              <button className="btn btn-text" onClick={() => setEditServer(true)}>
+                Modifier
+              </button>
+            </div>
+          )}
           <div style={{ height: 6 }} />
           <button className="btn btn-paper btn-block" onClick={() => go('/join')}>
             Rejoindre une partie
           </button>
           <button className="btn btn-line btn-block" onClick={() => go('/create')}>
             Créer une partie (MJ)
+          </button>
+          <button className="btn btn-line btn-block" onClick={() => navigate('/guide')}>
+            <BookOpen size={17} /> Comment jouer ?
           </button>
           <div className="row wrap" style={{ justifyContent: 'center' }}>
             <button className="btn btn-text" onClick={() => navigate('/admin')}>

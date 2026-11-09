@@ -7,7 +7,9 @@ import type { GameEvent } from '../lib/models';
 import { game, useGame } from '../lib/service';
 import { store } from '../lib/storage';
 import { INK } from '../lib/theme';
+import { BriefingBanner } from '../ui/Briefing';
 import { StatusStrip } from '../ui/StatusStrip';
+import { Tip } from '../ui/Tip';
 import { AppBar, Badge, Polaroid } from '../ui/common';
 import { useGuard, useToast } from '../ui/toast';
 import { ChatView } from './Chat';
@@ -96,6 +98,7 @@ export function HomeScreen() {
         lead={me && <Polaroid seed={me.fingerprint} size={30} exposed={me.exposed} />}
       />
       <StatusStrip />
+      <BriefingBanner />
       {ended && (
         <button className="banner" onClick={() => navigate('/reveal')}>
           <span className="grow">
@@ -135,6 +138,10 @@ function NetworkTab() {
   const [sub, setSub] = useState(0);
   return (
     <>
+      <Tip id="reseau" title="Le salon #réseau" chapter={3}>
+        Ici, tout le monde parle sous son alias. Chaque message te rapporte des crédits, mais ta façon d'écrire peut te
+        trahir.
+      </Tip>
       <div className="subtabs" role="tablist">
         {['#réseau', 'Journal'].map((label, i) => (
           <button key={label} role="tab" aria-selected={sub === i} className={`subtab ${sub === i ? 'active' : ''}`} onClick={() => setSub(i)}>

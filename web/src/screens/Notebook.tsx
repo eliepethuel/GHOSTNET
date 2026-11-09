@@ -7,6 +7,7 @@ import { useGame } from '../lib/service';
 import { store } from '../lib/storage';
 import { INK } from '../lib/theme';
 import { Fiche, Polaroid, RuleTitle } from '../ui/common';
+import { Tip } from '../ui/Tip';
 import { useGuard } from '../ui/toast';
 import { useTargetSheet } from './TargetSheet';
 
@@ -36,6 +37,9 @@ export function NotebookTab() {
 
   return (
     <div className="scroll">
+      <Tip id="carnet" title="Ton carnet d'enquête" chapter={5}>
+        Relie chaque alias au nom que tu soupçonnes avec un fil rouge et garde tes notes. Rien ne quitte ton téléphone.
+      </Tip>
       <div className="col gap-10" style={{ padding: '6px 14px 20px' }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <span className="caps muted">Tes notes restent sur cet appareil</span>

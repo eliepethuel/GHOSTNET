@@ -1418,3 +1418,389 @@ mark.found {
     transition: none !important;
   }
 }
+
+/* ---------------------------------------------------------- introduction --- */
+.intro {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(120% 80% at 50% 42%, #221d15 0%, var(--ink) 62%);
+  cursor: pointer;
+  transition:
+    opacity 0.45s ease,
+    transform 0.45s ease;
+  outline: none;
+}
+
+.intro.phase-leave {
+  opacity: 0;
+  transform: translateY(-3%) scale(1.02);
+  pointer-events: none;
+}
+
+.intro-skip {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right));
+  z-index: 2;
+  padding: 8px 12px;
+  border: 1px solid var(--rule-2);
+  border-radius: 999px;
+  background: rgba(19, 17, 13, 0.6);
+  color: var(--paper-dim);
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.intro-term {
+  margin: 0;
+  max-width: min(520px, 88vw);
+  color: var(--paper-dim);
+  font-family: var(--type);
+  font-size: 14px;
+  line-height: 1.9;
+  white-space: pre-wrap;
+}
+
+.caret {
+  color: var(--marker);
+  animation: caret 1s steps(2) infinite;
+}
+
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+.intro-grid {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 20px 26px;
+  transition:
+    opacity 0.7s ease,
+    transform 0.9s ease,
+    filter 0.7s ease;
+}
+
+.intro-card {
+  display: inline-block;
+  transform: rotate(var(--r, 0deg));
+  animation: deal 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+
+@keyframes deal {
+  from {
+    opacity: 0;
+    transform: translateY(-70px) rotate(calc(var(--r, 0deg) * 4)) scale(1.35);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(var(--r, 0deg));
+  }
+}
+
+.phase-title .intro-grid,
+.phase-hold .intro-grid,
+.phase-leave .intro-grid {
+  opacity: 0.13;
+  transform: scale(1.14);
+  filter: blur(1.5px);
+}
+
+.intro-title {
+  position: absolute;
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 0 20px;
+  text-align: center;
+}
+
+.intro-rule {
+  display: block;
+  width: min(300px, 64vw);
+  height: 2px;
+  background: var(--red);
+  transform-origin: left;
+  animation: rule 0.7s 0.35s cubic-bezier(0.7, 0, 0.3, 1) both;
+}
+
+@keyframes rule {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+.intro-tag {
+  position: relative;
+  margin: 0;
+  color: var(--paper-dim);
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+/* la devise est d'abord caviardée, puis la barre se retire */
+.intro-tag::after {
+  content: '';
+  position: absolute;
+  inset: 2px -4px;
+  background: var(--paper);
+  transform-origin: right;
+  animation: unredact 0.7s 0.6s cubic-bezier(0.7, 0, 0.3, 1) both;
+}
+
+@keyframes unredact {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.intro-wait {
+  position: absolute;
+  bottom: calc(40px + env(safe-area-inset-bottom));
+  color: var(--muted);
+}
+
+/* ------------------------------------------- transmission (ordre de mission) --- */
+.notif-banner {
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 50%;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: min(520px, calc(100vw - 24px));
+  padding: 12px 14px;
+  border: 1px solid var(--rule-2);
+  border-left: 4px solid var(--red);
+  border-radius: 4px 12px 12px 4px;
+  background: var(--file);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+  text-align: left;
+  cursor: pointer;
+  transform: translateX(-50%);
+  animation: drop 0.55s cubic-bezier(0.2, 1.3, 0.3, 1) both;
+}
+
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -120%);
+  }
+}
+
+.notif-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 2px solid var(--red);
+  border-radius: 50%;
+  color: var(--red);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    box-shadow: 0 0 0 6px rgba(224, 64, 47, 0.18);
+  }
+}
+
+.mission {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 8px 18px 28px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.mission-step {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 4px 12px;
+  padding: 12px 0;
+  border-bottom: 1px dotted var(--rule-2);
+}
+
+.mission-step .num {
+  grid-row: span 2;
+  font-family: var(--display);
+  font-style: italic;
+  font-weight: 600;
+  font-size: 26px;
+  line-height: 1;
+  color: var(--red);
+}
+
+.mission-step .title {
+  font-family: var(--display);
+  font-style: italic;
+  font-weight: 600;
+  font-size: 19px;
+}
+
+/* ------------------------------------------------------- notes du QG --- */
+.tip {
+  display: grid;
+  gap: 6px;
+  margin: 10px 14px 0;
+  padding: 10px 12px 6px;
+  border: 1px dashed var(--marker);
+  border-radius: 4px;
+  background: rgba(241, 210, 74, 0.05);
+}
+
+.tip-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.tip p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--paper-dim);
+}
+
+.tip .btn {
+  min-height: 34px;
+  padding: 6px 8px;
+}
+
+/* --------------------------------------------------------------- guide --- */
+.guide-progress {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 10px 16px 0;
+}
+
+.guide-progress button {
+  height: 22px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.guide-progress button span {
+  display: block;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--rule);
+  transition: background 0.2s;
+}
+
+.guide-progress button[aria-current='step'] span,
+.guide-progress button.done span {
+  background: var(--paper);
+}
+
+.guide-progress button[aria-current='step'] span {
+  background: var(--red);
+}
+
+.guide-page {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 620px;
+  margin: 0 auto;
+  padding: 14px 18px 24px;
+  animation: pagein 0.35s ease-out both;
+}
+
+@keyframes pagein {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+}
+
+.guide-page.back {
+  animation-name: pageback;
+}
+
+@keyframes pageback {
+  from {
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+}
+
+.guide-page h2 {
+  margin: 0;
+  font-family: var(--display);
+  font-style: italic;
+  font-weight: 600;
+  font-size: clamp(28px, 8vw, 38px);
+  line-height: 1.05;
+  text-wrap: balance;
+}
+
+.guide-page p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.guide-ill {
+  display: grid;
+  place-items: center;
+  min-height: 150px;
+  padding: 18px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--file);
+  overflow: hidden;
+}
+
+.guide-keep {
+  border-left: 3px solid var(--marker);
+  padding: 6px 0 6px 12px;
+  color: var(--paper);
+}
+
+.guide-nav {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--rule);
+}
+
+.points-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.points-table td {
+  padding: 7px 4px;
+  border-bottom: 1px dotted var(--rule-2);
+}
+
+.points-table td:last-child {
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro-tag::after {
+    display: none;
+  }
+}

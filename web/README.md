@@ -24,6 +24,7 @@ sur l'écran d'accueil.
 | --- | --- |
 | `npm run dev` | serveur de développement |
 | `npm run dev:lan` | idem, accessible depuis le réseau local |
+| `VITE_GHOSTNET_SERVER=https://… npm run build` | fixe l'adresse du serveur dans l'app (sur Vercel : variable d'environnement) |
 | `npm test` | tests : chiffrement (vecteurs Python), masques, STYLO, transfert d'identité |
 | `npm run typecheck` | vérification TypeScript |
 | `npm run build` | version de production dans `dist/` (fichiers statiques, à servir derrière HTTPS) |

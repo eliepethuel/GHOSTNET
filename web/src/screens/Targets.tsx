@@ -5,6 +5,7 @@ import { stableUnit } from '../lib/format';
 import { GameService, useGame } from '../lib/service';
 import { INK } from '../lib/theme';
 import { Badge, Fiche, Polaroid, RuleTitle, Stamp } from '../ui/common';
+import { Tip } from '../ui/Tip';
 import { useGuard } from '../ui/toast';
 import { useTargetSheet } from './TargetSheet';
 
@@ -20,6 +21,10 @@ export function TargetsTab() {
 
   return (
     <div className="scroll">
+      <Tip id="cibles" title="Les dossiers" chapter={4}>
+        Un dossier par alias. Touche-en un pour l'espionner (PING, SCAN, TRACE), lire son analyse STYLO, le mettre à prix
+        ou l'accuser.
+      </Tip>
       <div className="col" style={{ padding: '6px 14px 20px' }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <span className="caps muted">

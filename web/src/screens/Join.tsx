@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useGame } from '../lib/service';
 import { ServerConfig } from '../lib/storage';
@@ -19,7 +19,14 @@ export function JoinScreen() {
   const navigate = useNavigate();
   const toast = useToast();
   const guard = useGuard();
-  const [code, setCode] = useState('');
+  const [params] = useSearchParams();
+  // Lien d'invitation : #/join?code=XXXXXX (et &server=... si le MJ n'utilise pas le serveur par défaut).
+  const [server] = useState(() => {
+    const fromLink = params.get('server');
+    if (fromLink?.startsWith('http')) ServerConfig.save(fromLink);
+    return ServerConfig.load();
+  });
+  const [code, setCode] = useState(() => (params.get('code') ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6));
   const [name, setName] = useState('');
   const [answers, setAnswers] = useState<Record<string, string>>(() =>
     Object.fromEntries(QUESTIONS.map(([k]) => [k, ''])),
@@ -36,7 +43,7 @@ export function JoinScreen() {
     setBusy(true);
     const ok = await guard(async () => {
       await s.join(
-        ServerConfig.load(),
+        server,
         code,
         name.trim(),
         Object.fromEntries(Object.entries(answers).map(([k, v]) => [k, v.trim()])),
@@ -69,8 +76,9 @@ export function JoinScreen() {
               spellCheck={false}
               onChange={(e) => setCode(e.target.value.toUpperCase().replace(/\s/g, ''))}
             />
-            <span className="field-helper" style={{ textAlign: 'right' }}>
-              {code.length}/6
+            <span className="field-helper row" style={{ justifyContent: 'space-between', gap: 8 }}>
+              <span className="ellipsis">Serveur : {server.replace(/^https?:\/\//, '')}</span>
+              <span>{code.length}/6</span>
             </span>
           </label>
           <label className="field">

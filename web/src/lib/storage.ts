@@ -41,10 +41,22 @@ export const store = {
   },
 };
 
+/** Adresse du serveur fixée au déploiement (variable VITE_GHOSTNET_SERVER), vide sinon. */
+const PRESET = String(import.meta.env.VITE_GHOSTNET_SERVER ?? '')
+  .trim()
+  .replace(/\/+$/, '');
+
 /** Adresse du serveur, mémorisée entre deux lancements. */
 export const ServerConfig = {
-  /** Par défaut : la machine qui sert la page, port 8000 (marche aussi depuis un téléphone sur le Wi-Fi). */
+  preset(): string {
+    return PRESET;
+  },
+  /**
+   * Par défaut : l'adresse fixée au déploiement, sinon la machine qui sert la page, port 8000
+   * (marche aussi depuis un téléphone sur le Wi-Fi).
+   */
   fallback(): string {
+    if (PRESET) return PRESET;
     const host = typeof location !== 'undefined' && location.hostname ? location.hostname : 'localhost';
     return `http://${host}:8000`;
   },

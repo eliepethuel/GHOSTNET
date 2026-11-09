@@ -3,11 +3,12 @@ import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
 
 import { game, useGame } from './lib/service';
 import { AdminScreen } from './screens/Admin';
-import { BootScreen } from './screens/Boot';
 import { DmScreen } from './screens/Chat';
 import { CreateGameScreen } from './screens/CreateGame';
+import { GuideScreen } from './screens/Guide';
 import { HomeScreen } from './screens/Home';
 import { ImportScreen } from './screens/Import';
+import { Intro } from './screens/Intro';
 import { JoinScreen } from './screens/Join';
 import { RevealScreen } from './screens/Reveal';
 import { WelcomeScreen } from './screens/Welcome';
@@ -24,7 +25,6 @@ function bootOnce(): Promise<void> {
     } catch {
       /* on repart de l'accueil */
     }
-    await new Promise((r) => setTimeout(r, 900));
   })();
   return bootPromise;
 }
@@ -54,6 +54,7 @@ function PublicOnly() {
 function Shell() {
   const s = useGame();
   const [booted, setBooted] = useState(false);
+  const [introDone, setIntroDone] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -63,7 +64,8 @@ function Shell() {
     };
   }, []);
 
-  if (!booted) return <BootScreen />;
+  // L'introduction se joue pendant que la session se restaure, et ne s'efface qu'une fois l'app prête.
+  if (!introDone || !booted) return <Intro ready={booted} onDone={() => setIntroDone(true)} />;
 
   return (
     <Routes>
@@ -73,6 +75,7 @@ function Shell() {
         <Route path="/join" element={<JoinScreen />} />
         <Route path="/create" element={<CreateGameScreen />} />
       </Route>
+      <Route path="/guide" element={<GuideScreen />} />
       <Route path="/admin" element={<AdminScreen />} />
       <Route path="/import" element={<ImportScreen />} />
       <Route path="/reveal" element={<RevealScreen />} />
