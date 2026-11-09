@@ -472,8 +472,10 @@ export const AdminService = {
   load(): AdminSession | null {
     return store.getJSON<AdminSession>('admin');
   },
-  async create(base: string, name: string, days: number): Promise<AdminSession> {
-    const r = await new Api(base, null).call<AdminSession>('POST', '/games', { body: { name, days } });
+  async create(base: string, name: string, days: number, minutes?: number): Promise<AdminSession> {
+    const r = await new Api(base, null).call<AdminSession>('POST', '/games', {
+      body: minutes ? { name, days: 1, minutes } : { name, days },
+    });
     const s: AdminSession = { base, admin_token: r.admin_token, code: r.code, name: r.name };
     store.setJSON('admin', s);
     return s;

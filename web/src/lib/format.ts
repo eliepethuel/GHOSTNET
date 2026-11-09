@@ -8,7 +8,9 @@ export function countdown(seconds: number): string {
   const d = Math.floor(s / 86400);
   const h = Math.floor((s % 86400) / 3600);
   const m = Math.floor((s % 3600) / 60);
-  return d > 0 ? `J-${d} ${h}h${pad(m)}` : `${h}h${pad(m)}`;
+  if (d > 0) return `J-${d} ${h}h${pad(m)}`;
+  // Moins d'une heure (parties express) : minutes et secondes, sinon « 0h00 » ne veut rien dire.
+  return h > 0 ? `${h}h${pad(m)}` : `${m} min ${pad(s % 60)}`;
 }
 
 export function humanSize(bytes: number | null | undefined): string {
@@ -17,6 +19,14 @@ export function humanSize(bytes: number | null | undefined): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} Ko`;
   return `${(bytes / 1024 / 1024).toFixed(1)} Mo`;
 }
+
+/** « 30 min » pour une partie express, « 3 jours » sinon. */
+export const durationLabel = (g: { days: number; minutes?: number | null }): string =>
+  g.minutes ? `${g.minutes} min` : `${g.days} jour${g.days > 1 ? 's' : ''}`;
+
+/** Délai entre deux accusations, comme le calcule le serveur. */
+export const accuseCooldownLabel = (g: { minutes?: number | null }): string =>
+  g.minutes ? `${Math.max(1, Math.round(Math.min(720, g.minutes / 6)))} min` : '12 h';
 
 /** Ajoute une opacité à une couleur #RRGGBB. */
 export const withAlpha = (hex: string, alpha: number): string =>

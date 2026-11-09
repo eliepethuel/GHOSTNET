@@ -2,6 +2,7 @@ import { BookOpen, ChevronRight, Lock, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { accuseCooldownLabel, durationLabel } from '../lib/format';
 import { RULES, toolCost } from '../lib/rules';
 import { game, useGame } from '../lib/service';
 import { sound } from '../lib/sound';
@@ -34,7 +35,7 @@ function MissionOrder({ close }: { close: CloseFn<'guide' | 'ok'> }) {
     ],
     [
       'Accuser',
-      `Une accusation toutes les ${RULES.accuseCooldownHours} h. Si tu te trompes : -${RULES.wrongPoints} points, -${RULES.wrongCredits} ₵, et un de tes fragments fuite publiquement. Accuse quand tu es sûr.`,
+      `Une accusation toutes les ${accuseCooldownLabel(g)}. Si tu te trompes : -${RULES.wrongPoints} points, -${RULES.wrongCredits} ₵, et un de tes fragments fuite publiquement. Accuse quand tu es sûr.`,
     ],
     ['Survivre', `Chaque jour sans être démasqué rapporte ${RULES.surviveDayPoints} points, et tenir jusqu'à la fin ${RULES.surviveEndPoints} de plus. À la fin, tous les alias tombent.`],
   ];
@@ -70,7 +71,7 @@ function MissionOrder({ close }: { close: CloseFn<'guide' | 'ok'> }) {
                   {me.alias}
                 </span>
                 <span className="small muted">
-                  « {g.name} » · {g.days} jour{g.days > 1 ? 's' : ''}
+                  « {g.name} » · {durationLabel(g)}
                 </span>
                 <div style={{ marginTop: 6 }}>
                   <Stamp rot={-4}>Top secret</Stamp>

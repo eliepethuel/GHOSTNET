@@ -67,6 +67,7 @@ export interface GameInfo {
   code: string;
   status: string; // lobby | running | ended
   days: number;
+  minutes: number | null; // partie express
   startedAt: number | null;
   endsAt: number | null;
 }
@@ -77,6 +78,7 @@ export const parseGame = (j: Json): GameInfo => ({
   code: String(j.code),
   status: String(j.status),
   days: Math.trunc(Number(j.days)),
+  minutes: typeof j.minutes === 'number' ? j.minutes : null,
   startedAt: typeof j.started_at === 'number' ? j.started_at : null,
   endsAt: typeof j.ends_at === 'number' ? j.ends_at : null,
 });

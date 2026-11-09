@@ -378,3 +378,28 @@ def test_push_notifications(env, monkeypatch):
     n = len(sent)
     http.post("/admin/mission", headers=admin, json={"text": "Encore"})
     assert len(sent) == n
+
+
+def test_short_game_in_minutes(env):
+    http, g, admin, (awa, koffi, *_), now = env
+    r = http.post("/games", json={"name": "Express", "minutes": 30})
+    assert r.status_code == 200
+    express = r.json()
+    assert http.post("/games", json={"name": "Trop court", "minutes": 2}).status_code == 422
+    h = {"Authorization": f"Bearer {express['admin_token']}"}
+    a = Client(http, express["code"], "Akissi")
+    b = Client(http, express["code"], "Calman")
+    start_at = now[0]
+    assert http.post("/admin/start", headers=h).status_code == 200
+    st = a.state()
+    assert st["game"]["minutes"] == 30
+    assert st["game"]["ends_at"] == start_at + 30 * 60
+    assert any("30 minutes" in e["text"] for e in a.get("/events").json()["events"])
+    # délai d'accusation : 5 min pour une partie de 30 min
+    assert a.post("/accuse", json={"target_id": b.id, "real_name": "Personne"}).json()["correct"] is False
+    assert a.state()["me"]["next_accuse_at"] == start_at + 5 * 60
+    assert a.post("/accuse", json={"target_id": b.id, "real_name": "Calman"}).status_code == 429
+    now[0] += 5 * 60 + 1
+    assert a.post("/accuse", json={"target_id": b.id, "real_name": "Calman"}).json()["correct"]
+    now[0] += 30 * 60
+    assert a.state()["game"]["status"] == "ended"

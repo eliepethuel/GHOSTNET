@@ -150,6 +150,7 @@ CREATE INDEX IF NOT EXISTS idx_bounty ON bounties(game_id, target_id);
 # Colonnes ajoutées après la première version : ajoutées aux bases existantes au démarrage.
 MIGRATIONS = {
     "players": {"accuse_ok": "INTEGER DEFAULT 0", "accuse_wrong": "INTEGER DEFAULT 0"},
+    "games": {"minutes": "INTEGER"},
 }
 
 
@@ -456,6 +457,29 @@ async def admin_ctx(authorization: Optional[str] = Header(None)) -> sqlite3.Row:
     return await tick(game)
 
 
+def game_duration(game: sqlite3.Row) -> float:
+    """Durée en secondes : minutes pour une partie express, jours sinon."""
+    return game["minutes"] * 60 if game["minutes"] else game["days"] * 86400
+
+
+def duration_label(game: sqlite3.Row) -> str:
+    if game["minutes"]:
+        return f"{game['minutes']} minutes"
+    return f"{game['days']} jour{'s' if game['days'] > 1 else ''}"
+
+
+def accuse_cooldown(game: sqlite3.Row) -> float:
+    """12 h par défaut ; pour une partie express, un sixième de la durée (5 min pour 30 min)."""
+    if game["minutes"]:
+        return min(ACCUSE_COOLDOWN, max(60.0, game["minutes"] * 60 / 6))
+    return ACCUSE_COOLDOWN
+
+
+def effect_duration(game: sqlite3.Row, base: float) -> float:
+    """Pare-feu et honeypot : un tiers de la partie au plus pour une partie express."""
+    return min(base, game["minutes"] * 60 / 3) if game["minutes"] else base
+
+
 def require_running(ctx: Ctx) -> None:
     if ctx.game["status"] != "running":
         raise HTTPException(409, "La partie n'est pas en cours")
@@ -469,6 +493,8 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 class CreateGame(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     days: int = Field(default=3, ge=1, le=14)
+    # Partie express : durée en minutes (remplace « days » quand elle est donnée).
+    minutes: Optional[int] = Field(default=None, ge=5, le=1440)
 
 
 class JoinGame(BaseModel):
@@ -547,8 +573,8 @@ def create_game(body: CreateGame) -> dict:
         if not q1("SELECT 1 FROM games WHERE code=?", (code,)):
             break
     admin_token = "mj_" + secrets.token_urlsafe(24)
-    ex("INSERT INTO games(id, name, code, admin_token, status, days, created_at) VALUES (?,?,?,?,?,?,?)",
-       (gid, body.name.strip(), code, admin_token, "lobby", body.days, clock()))
+    ex("INSERT INTO games(id, name, code, admin_token, status, days, minutes, created_at) VALUES (?,?,?,?,?,?,?,?)",
+       (gid, body.name.strip(), code, admin_token, "lobby", body.days, body.minutes, clock()))
     return {"game_id": gid, "code": code, "admin_token": admin_token, "name": body.name.strip()}
 
 
@@ -603,12 +629,12 @@ def state(ctx: Ctx = Depends(player_ctx)) -> dict:
     totals = bounty_totals(g["id"])
     return {
         "game": {"id": g["id"], "name": g["name"], "code": g["code"], "status": g["status"],
-                 "days": g["days"], "started_at": g["started_at"], "ends_at": g["ends_at"]},
+                 "days": g["days"], "minutes": g["minutes"], "started_at": g["started_at"], "ends_at": g["ends_at"]},
         "me": {
             "id": p["id"], "alias": p["alias"], "real_name": p["real_name"],
             "credits": p["credits"], "score": p["score"], "exposed": bool(p["exposed"]),
             "fragments": json.loads(p["fragments"]), "leaked": json.loads(p["leaked"]),
-            "next_accuse_at": (p["last_accuse_at"] + ACCUSE_COOLDOWN) if p["last_accuse_at"] else 0,
+            "next_accuse_at": (p["last_accuse_at"] + accuse_cooldown(g)) if p["last_accuse_at"] else 0,
             "effects": [{"kind": e["kind"], "expires_at": e["expires_at"]} for e in effects],
             "fingerprint": fingerprint(p["public_key"]),
         },
@@ -740,12 +766,12 @@ async def use_tool(tool: str, body: ToolUse, ctx: Ctx = Depends(player_ctx)) -> 
         if active_effect(ctx.pid, tool):
             raise HTTPException(409, f"{tool} déjà actif")
         data = {}
-        duration = FIREWALL_DURATION
+        duration = effect_duration(ctx.game, FIREWALL_DURATION)
         if tool == "HONEYPOT":
             if body.fake_key not in FRAGMENTS or not (body.fake_value or "").strip():
                 raise HTTPException(422, "Choisis le fragment à falsifier et sa fausse valeur")
             data = {"key": body.fake_key, "value": body.fake_value.strip()}
-            duration = HONEYPOT_DURATION
+            duration = effect_duration(ctx.game, HONEYPOT_DURATION)
         ex("UPDATE players SET credits=credits-? WHERE id=?", (cost, ctx.pid))
         ex("INSERT INTO effects(player_id, kind, data, expires_at) VALUES (?,?,?,?)",
            (ctx.pid, tool, json.dumps(data, ensure_ascii=False), clock() + duration))
@@ -821,8 +847,9 @@ def get_intel(ctx: Ctx = Depends(player_ctx)) -> dict:
 async def accuse(body: Accuse, ctx: Ctx = Depends(player_ctx)) -> dict:
     require_running(ctx)
     me = ctx.player
-    if me["last_accuse_at"] and clock() < me["last_accuse_at"] + ACCUSE_COOLDOWN:
-        wait = int((me["last_accuse_at"] + ACCUSE_COOLDOWN - clock()) // 60)
+    cooldown = accuse_cooldown(ctx.game)
+    if me["last_accuse_at"] and clock() < me["last_accuse_at"] + cooldown:
+        wait = int((me["last_accuse_at"] + cooldown - clock()) // 60)
         raise HTTPException(429, f"Prochaine accusation possible dans {wait // 60} h {wait % 60} min")
     target = q1("SELECT * FROM players WHERE id=? AND game_id=? AND kicked=0", (body.target_id, ctx.gid))
     if not target:
@@ -985,7 +1012,7 @@ def build_recap(game: sqlite3.Row) -> dict:
                        "detail": "jamais scanné ni tracé"})
 
     return {
-        "game": {"id": gid, "name": game["name"], "code": game["code"], "days": game["days"],
+        "game": {"id": gid, "name": game["name"], "code": game["code"], "days": game["days"], "minutes": game["minutes"],
                  "started_at": game["started_at"], "ended_at": game["ends_at"]},
         "players": rows,
         "awards": awards,
@@ -1017,7 +1044,7 @@ def admin_overview(game: sqlite3.Row = Depends(admin_ctx)) -> dict:
     evs = q("SELECT * FROM events WHERE game_id=? AND player_id IS NULL ORDER BY id DESC LIMIT 50", (game["id"],))
     return {
         "game": {"id": game["id"], "name": game["name"], "code": game["code"], "status": game["status"],
-                 "days": game["days"], "started_at": game["started_at"], "ends_at": game["ends_at"]},
+                 "days": game["days"], "minutes": game["minutes"], "started_at": game["started_at"], "ends_at": game["ends_at"]},
         "players": [{"id": p["id"], "real_name": p["real_name"], "alias": p["alias"], "credits": p["credits"],
                      "score": p["score"], "exposed": bool(p["exposed"]), "kicked": bool(p["kicked"]),
                      "online": hub.online(p["id"])} for p in players],
@@ -1042,11 +1069,11 @@ async def admin_start(game: sqlite3.Row = Depends(admin_ctx)) -> dict:
         raise HTTPException(409, "Il faut au moins 2 joueurs")
     now = clock()
     ex("UPDATE games SET status='running', started_at=?, ends_at=? WHERE id=?",
-       (now, now + game["days"] * 86400, game["id"]))
-    await emit_event(game["id"], f"LE RÉSEAU EST OUVERT. {n} inconnus, {game['days']} jours. "
+       (now, now + game_duration(game), game["id"]))
+    await emit_event(game["id"], f"LE RÉSEAU EST OUVERT. {n} inconnus, {duration_label(game)}. "
                                  "Démasquez-les avant qu'ils ne vous démasquent.", "start")
     await hub.to_game(game["id"], {"type": "roster"})
-    return {"status": "running", "ends_at": now + game["days"] * 86400}
+    return {"status": "running", "ends_at": now + game_duration(game)}
 
 
 @app.post("/admin/end")

@@ -60,6 +60,20 @@ python demo_bots.py --server http://localhost:8000 --new --bots 5 --talk 10
 
 Le script crée une partie et affiche son code. Rejoins-la depuis l'app, appuie sur Entrée : la partie démarre et les bots écrivent dans #réseau.
 
+### Partie express contre une équipe d'agents IA
+
+Pour une partie courte (15, 30 ou 60 min), choisis « Express » à la création. Les accusations sont alors possibles toutes les 5 min (un sixième de la durée) et le pare-feu ne dure qu'un tiers de la partie.
+
+`ai_players.py` fait jouer une équipe d'agents IA. Chacun a ses clés, chiffre ses messages et décide de ses actions avec un modèle d'IA. L'équipe est lue dans un dossier qui contient `config/agents.yaml` (prénom, métier, personnalité), `config/providers.yaml` (fournisseurs compatibles OpenAI) et un `.env` avec les clés.
+
+```bash
+cd backend
+pip install -r requirements-ai.txt
+python ai_players.py --server http://localhost:8000 --team "chemin/vers/l-equipe" --minutes 30 --wait-for Elie --admin-file mj.json
+```
+
+Le script crée la partie, fait entrer les agents, attend que « Elie » rejoigne avec le code affiché, puis lance la partie. La fenêtre montre en direct ce que chaque agent dit, fait et pense, puis la révélation finale. `mj.json` contient la session du Maître du Jeu.
+
 ## 4. Jouer en salle
 
 1. Le MJ choisit « Créer une partie (MJ) » et partage le lien d'invitation (ou le code à 6 caractères).

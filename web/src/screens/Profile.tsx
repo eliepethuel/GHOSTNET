@@ -3,6 +3,7 @@ import { Bell, BellOff, BookOpen, FileText, QrCode, Trash, Trophy } from 'lucide
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
+import { durationLabel } from '../lib/format';
 import { hasEffect } from '../lib/models';
 import { type PushState, disablePush, enablePush, pushState } from '../lib/push';
 import { game, useGame } from '../lib/service';
@@ -314,7 +315,7 @@ export function ProfileTab() {
                 Ma clé : {me.fingerprint}
               </span>
               <span className="caps faint" style={{ fontSize: 10 }}>
-                « {g.name} » · code {g.code} · {g.days} j
+                « {g.name} » · code {g.code} · {durationLabel(g)}
               </span>
               <div className="row wrap gap-8" style={{ marginTop: 6 }}>
                 {me.exposed && <Stamp rot={-5}>Grillé</Stamp>}
