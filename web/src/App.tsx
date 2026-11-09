@@ -1,0 +1,96 @@
+import { useEffect, useState } from 'react';
+import { HashRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
+
+import { game, useGame } from './lib/service';
+import { AdminScreen } from './screens/Admin';
+import { BootScreen } from './screens/Boot';
+import { DmScreen } from './screens/Chat';
+import { CreateGameScreen } from './screens/CreateGame';
+import { HomeScreen } from './screens/Home';
+import { JoinScreen } from './screens/Join';
+import { WelcomeScreen } from './screens/Welcome';
+import { OverlayProvider } from './ui/overlay';
+import { ToastProvider } from './ui/toast';
+
+let bootPromise: Promise<void> | null = null;
+
+/** Restaure la session une seule fois (même si React monte deux fois en développement). */
+function bootOnce(): Promise<void> {
+  bootPromise ??= (async () => {
+    try {
+      await game.restore();
+    } catch {
+      /* on repart de l'accueil */
+    }
+    await new Promise((r) => setTimeout(r, 900));
+  })();
+  return bootPromise;
+}
+
+/** Écrans de jeu : session obligatoire, temps réel actif. */
+function RequireSession() {
+  const s = useGame();
+  const loggedIn = s.loggedIn;
+  useEffect(() => {
+    if (!loggedIn) return;
+    game.resume();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') game.resume();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [loggedIn]);
+  return loggedIn ? <Outlet /> : <Navigate to="/welcome" replace />;
+}
+
+/** Accueil / rejoindre / créer : inaccessibles une fois dans une partie (évite d'écraser ses clés). */
+function PublicOnly() {
+  const s = useGame();
+  return s.loggedIn ? <Navigate to="/home" replace /> : <Outlet />;
+}
+
+function Shell() {
+  const s = useGame();
+  const [booted, setBooted] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void bootOnce().then(() => alive && setBooted(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  if (!booted) return <BootScreen />;
+
+  return (
+    <Routes>
+      <Route path="/" element={<Navigate to={s.loggedIn ? '/home' : '/welcome'} replace />} />
+      <Route element={<PublicOnly />}>
+        <Route path="/welcome" element={<WelcomeScreen />} />
+        <Route path="/join" element={<JoinScreen />} />
+        <Route path="/create" element={<CreateGameScreen />} />
+      </Route>
+      <Route path="/admin" element={<AdminScreen />} />
+      <Route element={<RequireSession />}>
+        <Route path="/home" element={<HomeScreen />} />
+        <Route path="/dm/:playerId" element={<DmScreen />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export default function App() {
+  return (
+    <HashRouter>
+      <ToastProvider>
+        <OverlayProvider>
+          <div className="app">
+            <Shell />
+          </div>
+        </OverlayProvider>
+      </ToastProvider>
+    </HashRouter>
+  );
+}
